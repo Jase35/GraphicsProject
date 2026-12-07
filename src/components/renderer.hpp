@@ -47,12 +47,15 @@ namespace engine{
     struct GPUMaterial{
         vec4 baseColor;
         int32_t type;
-        int32_t padding;
+        float emissionStrength;
         GLuint64 colorTexture;
+        float roughness;
+        float refractiveIndex;
+        float padding[2];
     };
     
     static_assert(sizeof(GPUSphere) == 32);
-    static_assert(sizeof(GPUMaterial) == 32);
+    static_assert(sizeof(GPUMaterial) == 48);
     
     inline constexpr GLint INSTANCE_OFFSET_LOCATION = 0;
     inline constexpr size_t MAX_BONES = 128;

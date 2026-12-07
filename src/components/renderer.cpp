@@ -23,6 +23,7 @@ namespace engine{
             size_t instanceCapacity = 0;
             size_t sphereCapacity = 0;
             size_t materialCapacity = 0;
+            uint32_t frameIndex = 0;
             std::vector<InstanceData> instancesData;
             std::vector<GPUSphere> spheresData;
             std::vector<GPUMaterial> materialsData;
@@ -52,6 +53,17 @@ namespace engine{
             std::vector<uint32_t> sortedIndices, sortedIndicesSwap;
 
             constexpr uint32_t PASS_COUNT = 8;
+            
+            template<typename T>
+            void uploadStaticStorage(GLuint buffer, const std::vector<T>& data){
+                glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffer);
+                glBufferData(
+                    GL_SHADER_STORAGE_BUFFER,
+                    std::max<size_t>(data.size(), 1) * sizeof(T),
+                    data.empty() ? NULL : data.data(),
+                    GL_STATIC_DRAW
+                );
+            }
             
             void uploadGeometry(Resources& resources){
                 const size_t meshCount = resources.meshes.size();
@@ -87,34 +99,14 @@ namespace engine{
                     BVHNodes.insert(BVHNodes.end(), mesh->nodes.begin(), mesh->nodes.end());
                 }
 
-                glBindBuffer(GL_SHADER_STORAGE_BUFFER, verticesSSBO);
-                glBufferData(
-                    GL_SHADER_STORAGE_BUFFER,
-                    vertices.size() * sizeof(GPUVertex),
-                    vertices.data(),
-                    GL_STATIC_DRAW
-                );
-
-                glBindBuffer(GL_SHADER_STORAGE_BUFFER, indicesSSBO);
-                glBufferData(
-                    GL_SHADER_STORAGE_BUFFER,
-                    indices.size() * sizeof(uint32_t),
-                    indices.data(),
-                    GL_STATIC_DRAW
-                );
-
-                glBindBuffer(GL_SHADER_STORAGE_BUFFER, BVHNodesSSBO);
-                glBufferData(
-                    GL_SHADER_STORAGE_BUFFER,
-                    BVHNodes.size() * sizeof(BVHNode),
-                    BVHNodes.data(),
-                    GL_STATIC_DRAW
-                );
+                uploadStaticStorage(verticesSSBO, vertices);
+                uploadStaticStorage(indicesSSBO, indices);
+                uploadStaticStorage(BVHNodesSSBO, BVHNodes);
             }
 
             void uploadMaterials(Resources& resources){
                 const size_t materialCount = resources.materials.size();
-                materialsData.assign(materialCount, GPUMaterial{vec4(1.0f), 0, 0, 0});
+                materialsData.assign(materialCount, GPUMaterial{vec4(1.0f), 0, 1.0f, 0, 0.0f, 1.5f, {}});
 
                 for(size_t i = 0; i < materialCount; i++){
                     const Material* material = resources.materials.get(static_cast<uint16_t>(i));
@@ -125,12 +117,15 @@ namespace engine{
                     GPUMaterial& gpuMaterial = materialsData[i];
                     gpuMaterial.baseColor = material->baseColor;
                     gpuMaterial.type = static_cast<int32_t>(material->type);
+                    gpuMaterial.emissionStrength = material->emissionStrength;
                     gpuMaterial.colorTexture = material->textureHandle;
+                    gpuMaterial.roughness = material->roughness;
+                    gpuMaterial.refractiveIndex = material->refractiveIndex;
                 }
 
                 glBindBuffer(GL_SHADER_STORAGE_BUFFER, materialsSSBO);
-                if(materialsData.size() > materialCapacity){
-                    materialCapacity = materialsData.size();
+                if(materialsData.size() > materialCapacity || materialCapacity == 0){
+                    materialCapacity = std::max<size_t>(materialsData.size(), 1);
                     glBufferData(
                         GL_SHADER_STORAGE_BUFFER,
                         materialCapacity * sizeof(GPUMaterial),
@@ -193,8 +188,8 @@ namespace engine{
                 }
 
                 glBindBuffer(GL_SHADER_STORAGE_BUFFER, spheresSSBO);
-                if(spheresData.size() > sphereCapacity){
-                    sphereCapacity = spheresData.size();
+                if(spheresData.size() > sphereCapacity || sphereCapacity == 0){
+                    sphereCapacity = std::max<size_t>(spheresData.size(), 1);
                     glBufferData(
                         GL_SHADER_STORAGE_BUFFER,
                         sphereCapacity * sizeof(GPUSphere),
@@ -341,7 +336,7 @@ namespace engine{
             if(cameraUBO == 0){
                 glGenBuffers(1, &resolutionUBO);
                 glBindBuffer(GL_UNIFORM_BUFFER, resolutionUBO);
-                glBufferData(GL_UNIFORM_BUFFER, sizeof(ivec4), NULL, GL_DYNAMIC_DRAW);
+                glBufferData(GL_UNIFORM_BUFFER, 2 * sizeof(ivec4), NULL, GL_DYNAMIC_DRAW);
 
                 glGenBuffers(1, &cameraUBO);
                 glBindBuffer(GL_UNIFORM_BUFFER, cameraUBO);
@@ -363,6 +358,9 @@ namespace engine{
 
             glBindBuffer(GL_UNIFORM_BUFFER, resolutionUBO);
             glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(ivec2), value_ptr(resolution));
+            
+            glBufferSubData(GL_UNIFORM_BUFFER, sizeof(ivec4), sizeof(uint32_t), &frameIndex);
+            frameIndex++;
             glBindBufferBase(GL_UNIFORM_BUFFER, 0, resolutionUBO);
 
             glBindBuffer(GL_UNIFORM_BUFFER, cameraUBO);
@@ -436,8 +434,8 @@ namespace engine{
             }
 
             glBindBuffer(GL_SHADER_STORAGE_BUFFER, instancesSSBO);
-            if(renderCount > instanceCapacity){
-                instanceCapacity = renderCount;
+            if(renderCount > instanceCapacity || instanceCapacity == 0){
+                instanceCapacity = std::max<size_t>(renderCount, 1);
                 glBufferData(GL_SHADER_STORAGE_BUFFER, instanceCapacity * sizeof(InstanceData), NULL, GL_DYNAMIC_DRAW);
             }
             if(renderCount > 0){

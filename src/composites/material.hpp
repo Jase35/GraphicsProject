@@ -28,7 +28,7 @@ namespace engine{
     bool loadBindlessTextureFunctions();
 
     struct Material{
-        Material(Handle<Shader> shader, const vec4 baseColor, Image textureImage, MaterialType type = MaterialType::Diffuse);
+        Material(Handle<Shader> shader, const vec4 baseColor, Image textureImage, MaterialType type = MaterialType::Diffuse, float emissionStrength = 1.0f, float roughness = 0.0f, float refractiveIndex = 1.5f);
 
         ~Material();
 
@@ -40,6 +40,9 @@ namespace engine{
         Handle<Shader> shader{};
         vec4 baseColor{1.0f};
         MaterialType type = MaterialType::Diffuse;
+        float emissionStrength = 1.0f;
+        float roughness = 0.0f;
+        float refractiveIndex = 1.5f; // Only used by dielectric materials.
         Image textureImage{};
 
         GLuint textureGLId = 0;

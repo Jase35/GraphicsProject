@@ -7,13 +7,19 @@
 #define MATERIAL_EMISSIVE   3
 
 const int MAX_REFLECTIONS = 50;
+const int SAMPLES_PER_PIXEL = 64;
 const int MAX_TRAVERSAL_STACK = 32;
 const float FLOAT_MAX = 3.402823466e+38;
+const float PI = 3.14159265358979323846;
+const float SURFACE_OFFSET = 0.0001;
+const vec3 ENVIRONMENT_COLOR = vec3(0.0);
+const float EXPOSURE = 1.0;
 
 layout (std140, binding = 0) uniform ResolutionBuffer{
     ivec2 windowResolution;
     uint instanceCount;
     uint sphereCount;
+    uint frameIndex;
 };
 
 layout (std140, binding = 1) uniform CameraBuffer{
@@ -35,8 +41,11 @@ struct GPUSphere{
 
 struct GPUMaterial{
     vec4 baseColor;
-    int type; // Material definitions.
+    int type; // Material types.
+    float emissionStrength; // Only used by emmissive materials..
     sampler2D colorTexture; // Bindless handle. 0 when there is no texture.
+    float roughness; // Only used by specular materials. 0 = perfect mirror.
+    float refractiveIndex; // Only used by dielectric materials.
 };
 
 struct InstanceData{
@@ -93,7 +102,6 @@ vec4 materialColor(uint materialIndex, vec2 uv, vec2 uvDx, vec2 uvDy){
 }
 
 vec2 sphereUV(vec3 normal){
-    const float PI = 3.14159265358979323846;
     return vec2(
         0.5 + (atan(normal.z, normal.x) / (2.0 * PI)),
         0.5 - (asin(clamp(normal.y, -1.0, 1.0)) / PI)
@@ -184,19 +192,42 @@ bool nextCandidate(inout CandidateCursor cursor, Ray ray, float maxT, out uint t
     }
 }
 
-vec4 castRay(vec2 coord, vec4 startColor, vec3 startPosition, vec3 startNormal){
+uint hash(uint value){
+    uint state = (value * 747796405u) + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+float randomFloat(inout uint seed){
+    seed = hash(seed);
+    return float(seed >> 8u) * (1.0 / 16777216.0);
+}
+
+vec3 randomUnitVector(inout uint seed){
+    float z = (randomFloat(seed) * 2.0) - 1.0;
+    float angle = randomFloat(seed) * 2.0 * PI;
+    float r = sqrt(max(0.0, 1.0 - (z * z)));
+    return vec3(r * cos(angle), r * sin(angle), z);
+}
+
+vec3 cosineSampleHemisphere(vec3 normal, inout uint seed){
+    vec3 direction = normal + randomUnitVector(seed);
+    float lengthSquared = dot(direction, direction);
+    return lengthSquared > 1e-8 ? direction * inversesqrt(lengthSquared) : normal;
+}
+
+bool traceScene(vec3 origin, vec3 direction, out vec3 hitPosition, out vec3 hitNormal, out vec3 hitColor, out uint hitMaterial){
     const float EPSILON = 0.00001;
-    vec2 pos = coord / vec2(windowResolution);
 
-    vec3 currentOrigin = startPosition;
-    vec3 currentSurfaceNormal = normalize(startNormal);
-    vec3 lastDirection = normalize(startPosition - camera.position.xyz);
+    vec3 currentOrigin = origin;
+    vec3 currentDirection = direction;
 
-    vec4 result = startColor;
+    hitPosition = vec3(0.0);
+    hitNormal = vec3(0.0);
+    hitColor = vec3(0.0);
+    hitMaterial = 0u;
 
-    for(int bounce = 0; bounce < MAX_REFLECTIONS; bounce++){
-        vec3 currentDirection = normalize(reflect(lastDirection, currentSurfaceNormal));
-
+    {
         float minT = -1.0f;
         int sphereIndex = -1;
         int triangleIndex = -1;
@@ -270,8 +301,22 @@ vec4 castRay(vec2 coord, vec4 startColor, vec3 startPosition, vec3 startNormal){
                         instance.normalMatrix[1].xyz,
                         instance.normalMatrix[2].xyz
                     );
-                    vec3 norm = normalize(normalMatrix * cross(v0v1, v0v2));
-                    triangleNormal = det < 0.0 ? -norm : norm;
+                    vec3 geometricNormal = normalize(normalMatrix * cross(v0v1, v0v2));
+
+                    vec3 n0 = vertices[vertexOffset + indices[can]].normal.xyz;
+                    vec3 n1 = vertices[vertexOffset + indices[can + 1u]].normal.xyz;
+                    vec3 n2 = vertices[vertexOffset + indices[can + 2u]].normal.xyz;
+                    vec3 smoothNormal = normalMatrix * ((n0 * (1.0 - u - v)) + (n1 * u) + (n2 * v));
+                    float smoothLengthSquared = dot(smoothNormal, smoothNormal);
+
+                    vec3 norm = geometricNormal;
+                    if(smoothLengthSquared > 1e-12){
+                        norm = smoothNormal * inversesqrt(smoothLengthSquared);
+                        if(dot(norm, geometricNormal) < 0.0){
+                            norm = -norm;
+                        }
+                    }
+                    triangleNormal = norm;
 
                     vec2 uv0 = vec2(vertices[vertexOffset + indices[can]].position.w, vertices[vertexOffset + indices[can]].normal.w);
                     vec2 uv1 = vec2(vertices[vertexOffset + indices[can + 1u]].position.w, vertices[vertexOffset + indices[can + 1u]].normal.w);
@@ -286,21 +331,18 @@ vec4 castRay(vec2 coord, vec4 startColor, vec3 startPosition, vec3 startNormal){
             float radius = sphere.diameter * 0.5;
             vec3 L = sphere.position - currentOrigin;
             float tc = dot(L, currentDirection);
-            if(tc < 0.0){
+            float distanceSquared = dot(L, L) - (tc * tc);
+            if(distanceSquared > (radius * radius)){
                 continue;
             }
-
-            float d = sqrt(dot(L, L) - (tc * tc));
-            if(d < 0.0 || d > radius){
-                continue;
-            }
-            float t1c = sqrt((radius * radius) - (d * d));
+            float t1c = sqrt((radius * radius) - distanceSquared);
             float t1 = tc - t1c;
-            float t2 = tc + t1c;
-
             if(t1 < EPSILON){
-                // Assume is within self.
-                continue;
+                // Origin is inside the sphere (e.g. a refracted ray); use the exit point.
+                t1 = tc + t1c;
+                if(t1 < EPSILON){
+                    continue;
+                }
             }
 
             if(t1 < minT || minT < 0.0f){
@@ -310,24 +352,103 @@ vec4 castRay(vec2 coord, vec4 startColor, vec3 startPosition, vec3 startNormal){
             }
         }
 
-        currentOrigin = currentOrigin + (currentDirection * minT);
+        hitPosition = currentOrigin + (currentDirection * minT);
         if(triangleIndex >= 0){
-            currentSurfaceNormal = triangleNormal;
-
-            result.rgb *= materialColor(instances[triangleIndex].material.x, triangleUV, vec2(0.0), vec2(0.0)).rgb;
+            hitNormal = triangleNormal;
+            hitMaterial = instances[triangleIndex].material.x;
+            hitColor = materialColor(hitMaterial, triangleUV, vec2(0.0), vec2(0.0)).rgb;
         }else if(sphereIndex >= 0){
             GPUSphere sphere = spheres[sphereIndex];
 
-            vec3 hitNormal = normalize(currentOrigin - sphere.position);
-            currentSurfaceNormal = hitNormal;
-
-            result.rgb *= materialColor(sphere.materialIndex, sphereUV(hitNormal), vec2(0.0), vec2(0.0)).rgb;
+            hitNormal = normalize(hitPosition - sphere.position);
+            hitMaterial = sphere.materialIndex;
+            hitColor = materialColor(hitMaterial, sphereUV(hitNormal), vec2(0.0), vec2(0.0)).rgb;
         }else{
+            return false;
+        }
+    }
+
+    return true;
+}
+
+vec3 tracePath(inout uint seed, uint startMaterial, vec4 startColor, vec3 startPosition, vec3 startNormal){
+    vec3 hitPosition = startPosition;
+    vec3 hitNormal = normalize(startNormal);
+    vec3 hitColor = startColor.rgb;
+    uint hitMaterial = startMaterial;
+    vec3 incomingDirection = normalize(startPosition - camera.position.xyz);
+
+    vec3 radiance = vec3(0.0);
+    vec3 throughput = vec3(1.0);
+
+    for(int bounce = 0; bounce < MAX_REFLECTIONS; bounce++){
+        int materialType = materials[hitMaterial].type;
+
+        if(materialType == MATERIAL_EMISSIVE){
+            radiance += throughput * hitColor * materials[hitMaterial].emissionStrength;
             break;
         }
 
-        lastDirection = currentDirection;
+        bool frontFace = dot(hitNormal, incomingDirection) <= 0.0;
+        if(!frontFace){
+            hitNormal = -hitNormal;
+        }
+
+        vec3 outgoingDirection;
+        vec3 offsetNormal = hitNormal;
+        if(materialType == MATERIAL_DIALECTRIC){
+            float ior = max(materials[hitMaterial].refractiveIndex, 1e-4);
+            float eta = frontFace ? (1.0 / ior) : ior;
+            float cosTheta = min(dot(-incomingDirection, hitNormal), 1.0);
+            float sinTheta = sqrt(max(0.0, 1.0 - (cosTheta * cosTheta)));
+
+            float r0 = (1.0 - eta) / (1.0 + eta);
+            r0 *= r0;
+            float reflectance = r0 + ((1.0 - r0) * pow(1.0 - cosTheta, 5.0));
+
+            if((eta * sinTheta) > 1.0 || randomFloat(seed) < reflectance){
+                outgoingDirection = reflect(incomingDirection, hitNormal);
+            }else{
+                outgoingDirection = refract(incomingDirection, hitNormal, eta);
+                offsetNormal = -hitNormal; // Continue on the far side of the surface.
+            }
+            outgoingDirection = normalize(outgoingDirection);
+        }else if(materialType == MATERIAL_SPECULAR){
+            vec3 mirrorDirection = reflect(incomingDirection, hitNormal);
+            outgoingDirection = normalize(mirrorDirection + (materials[hitMaterial].roughness * randomUnitVector(seed)));
+            if(dot(outgoingDirection, hitNormal) <= 0.0){
+                break; // Scattered into the surface.
+            }
+        }else if(materialType == MATERIAL_DIFFUSE){
+            outgoingDirection = cosineSampleHemisphere(hitNormal, seed);
+        }else{
+            outgoingDirection = normalize(reflect(incomingDirection, hitNormal));
+        }
+        throughput *= hitColor;
+
+        if(!traceScene(hitPosition + (offsetNormal * SURFACE_OFFSET), outgoingDirection, hitPosition, hitNormal, hitColor, hitMaterial)){
+            radiance += throughput * ENVIRONMENT_COLOR;
+            break;
+        }
+
+        incomingDirection = outgoingDirection;
     }
 
-    return result;
+    return radiance;
+}
+
+vec3 toneMap(vec3 color){
+    color *= EXPOSURE;
+    return clamp((color * ((2.51 * color) + 0.03)) / ((color * ((2.43 * color) + 0.59)) + 0.14), 0.0, 1.0);
+}
+
+vec4 castRay(vec2 coord, uint startMaterial, vec4 startColor, vec3 startPosition, vec3 startNormal){
+    uint seed = hash(floatBitsToUint(coord.x) ^ hash(floatBitsToUint(coord.y) ^ hash(frameIndex)));
+
+    vec3 radiance = vec3(0.0);
+    for(int i = 0; i < SAMPLES_PER_PIXEL; i++){
+        radiance += tracePath(seed, startMaterial, startColor, startPosition, startNormal);
+    }
+
+    return vec4(toneMap(radiance / float(SAMPLES_PER_PIXEL)), startColor.a);
 }

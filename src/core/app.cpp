@@ -112,11 +112,11 @@ namespace engine{
 
         //Handle<Material> material = scene.resources.materials.add(Material(shader, vec4(1.0f, 1.0f, 1.0f, 1.0f), true, 0));
 
-        Handle<Prefab> prefab = scene.resources.prefabs.add(asset_loading::importRootEntity_fromGLB(
+        /*Handle<Prefab> prefab = scene.resources.prefabs.add(asset_loading::importRootEntity_fromGLB(
             std::filesystem::current_path() / "res" / "models" / "miku.glb",
             scene.resources,
             shader
-        ));
+        ));*/
 
         scene.firstRoot = scene.registry.create();
         GameObject& firstGameObject = scene.registry.emplace<GameObject>(scene.firstRoot, "Camera");
@@ -162,7 +162,9 @@ namespace engine{
                 Material(
                     sphereShader,
                     vec4{0.0f, 1.0f, 0.5f, 1.0f},
-                    Image{}
+                    Image{},
+                    MaterialType::Emissive,
+                    40.0f
                 )
             ));
             game_object_system::setParent(scene, secondEntity, entt::null);
@@ -183,24 +185,60 @@ namespace engine{
             secondGameObject.position = vec3(0.0f, 2.0f, -12.0f);
         }
 
-        size_t ITERATIONS = 1;
-        Prefab* prefabResource = scene.resources.prefabs.get(prefab);
-        for(size_t i = 0; i < ITERATIONS; i++){
-            /*entt::entity newEntity = scene.registry.create();
-            GameObject& newGameObject = scene.registry.emplace<GameObject>(newEntity, "New");
-            scene.registry.emplace<Renderer>(newEntity, mesh, material, shader);
-            game_object_system::setParent(scene, newEntity, entt::null);
-            newGameObject.scale = vec3(0.0075f);
-            newGameObject.position = vec3(0.0f, 0.0f, -5.0f);
-            newGameObject.rotation.x = (((float)i) / ITERATIONS) * 6.28f;*/
-            entt::entity newEntity = scene.instantiate(*prefabResource);
-            GameObject& gameObject = scene.registry.get<GameObject>(newEntity);
-            gameObject.scale = vec3(0.0075f);
-            //gameObject.scale = vec3(1.0f);
-            gameObject.position = vec3(0.0f, 0.0f, -5.0f);
-            gameObject.rotation.z = 1.57f;
-            gameObject.rotation.x = (((float)i) / ITERATIONS) * 6.28f;
+        {
+            entt::entity secondEntity = scene.registry.create();
+            GameObject& secondGameObject = scene.registry.emplace<GameObject>(secondEntity, "Mirror Sphere");
+            scene.registry.emplace<SphereRenderer>(secondEntity, scene.resources.materials.add(
+                Material(
+                    sphereShader,
+                    vec4{0.9f, 0.9f, 0.9f, 1.0f},
+                    asset_loading::importImage(
+                        std::filesystem::current_path() / "res" / "textures" / "tree.jpg"
+                    ),
+                    MaterialType::Specular,
+                    1.0f,
+                    0.05f
+                )
+            ));
+            game_object_system::setParent(scene, secondEntity, entt::null);
+            secondGameObject.position = vec3(-3.0f, -1.5f, -11.0f);
         }
+
+        {
+            entt::entity secondEntity = scene.registry.create();
+            GameObject& secondGameObject = scene.registry.emplace<GameObject>(secondEntity, "Glass Sphere");
+            scene.registry.emplace<SphereRenderer>(secondEntity, scene.resources.materials.add(
+                Material(
+                    sphereShader,
+                    vec4{1.0f, 1.0f, 1.0f, 1.0f},
+                    Image{},
+                    MaterialType::Dialectric,
+                    1.0f,
+                    0.0f,
+                    1.5f
+                )
+            ));
+            game_object_system::setParent(scene, secondEntity, entt::null);
+            secondGameObject.position = vec3(1.5f, -1.0f, -8.0f);
+        }
+
+        //size_t ITERATIONS = 1;
+        //Prefab* prefabResource = scene.resources.prefabs.get(prefab);
+        //for(size_t i = 0; i < ITERATIONS; i++){
+        //    /*entt::entity newEntity = scene.registry.create();
+        //    GameObject& newGameObject = scene.registry.emplace<GameObject>(newEntity, "New");
+        //    scene.registry.emplace<Renderer>(newEntity, mesh, material, shader);
+        //    game_object_system::setParent(scene, newEntity, entt::null);
+        //    newGameObject.scale = vec3(0.0075f);
+        //    newGameObject.position = vec3(0.0f, 0.0f, -5.0f);
+        //    newGameObject.rotation.x = (((float)i) / ITERATIONS) * 6.28f;*/
+        //    entt::entity newEntity = scene.instantiate(*prefabResource);
+        //    GameObject& gameObject = scene.registry.get<GameObject>(newEntity);
+        //    gameObject.scale = vec3(0.0075f);
+        //    gameObject.position = vec3(0.0f, 0.0f, -5.0f);
+        //    gameObject.rotation.z = 1.57f;
+        //    gameObject.rotation.x = (((float)i) / ITERATIONS) * 6.28f;
+        //}
 
         //entt::entity thirdEntity = asset_loading::importRootEntity_fromWholeGLB(scene, path);
         /*entt::entity thirdEntity = scene.registry.create();

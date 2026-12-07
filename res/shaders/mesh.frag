@@ -6,12 +6,13 @@ flat in uint fragInstance;
 out vec4 FragColor;
 
 void main(){
+    uint materialIndex = instances[fragInstance].material.x;
     vec4 color = materialColor(
-        instances[fragInstance].material.x,
+        materialIndex,
         fragTextureUV,
         dFdx(fragTextureUV),
         dFdy(fragTextureUV)
     );
 
-    FragColor = castRay(gl_FragCoord.xy, color, fragPosition, fragNormal);
+    FragColor = castRay(gl_FragCoord.xy, materialIndex, color, fragPosition, fragNormal);
 }

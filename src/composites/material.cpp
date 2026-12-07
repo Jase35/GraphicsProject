@@ -27,8 +27,11 @@ namespace engine{
         Handle<Shader> shader,
         const vec4 baseColor, 
         Image textureImage,
-        MaterialType type
-    ) : shader(shader), baseColor(baseColor), type(type), textureImage(textureImage) {
+        MaterialType type,
+        float emissionStrength,
+        float roughness,
+        float refractiveIndex
+    ) : shader(shader), baseColor(baseColor), type(type), emissionStrength(emissionStrength), roughness(roughness), refractiveIndex(refractiveIndex), textureImage(textureImage) {
 
         if(textureImage.data){
             glGenTextures(1, &textureGLId);
@@ -80,6 +83,9 @@ namespace engine{
         shader(other.shader),
         baseColor(other.baseColor),
         type(other.type),
+        emissionStrength(other.emissionStrength),
+        roughness(other.roughness),
+        refractiveIndex(other.refractiveIndex),
         textureImage(other.textureImage),
         textureGLId(other.textureGLId),
         textureHandle(other.textureHandle)
@@ -96,6 +102,9 @@ namespace engine{
             shader = other.shader;
             baseColor = other.baseColor;
             type = other.type;
+            emissionStrength = other.emissionStrength;
+            roughness = other.roughness;
+            refractiveIndex = other.refractiveIndex;
             textureImage = other.textureImage;
             textureGLId = other.textureGLId;
             textureHandle = other.textureHandle;
