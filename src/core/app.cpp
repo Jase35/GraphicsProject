@@ -222,6 +222,32 @@ namespace engine{
             secondGameObject.position = vec3(1.5f, -1.0f, -8.0f);
         }
 
+        {
+            entt::entity entity = scene.registry.create();
+            GameObject& gameObject = scene.registry.emplace<GameObject>(entity, "Cube Map");
+            scene.registry.emplace<CubeMap>(entity, CubeMap(
+                asset_loading::importImage(
+                    std::filesystem::current_path() / "res" / "textures" / "skybox" / "px.png"
+                ),
+                asset_loading::importImage(
+                    std::filesystem::current_path() / "res" / "textures" / "skybox" / "nx.png"
+                ),
+                asset_loading::importImage(
+                    std::filesystem::current_path() / "res" / "textures" / "skybox" / "py.png"
+                ),
+                asset_loading::importImage(
+                    std::filesystem::current_path() / "res" / "textures" / "skybox" / "ny.png"
+                ),
+                asset_loading::importImage(
+                    std::filesystem::current_path() / "res" / "textures" / "skybox" / "pz.png"
+                ),
+                asset_loading::importImage(
+                    std::filesystem::current_path() / "res" / "textures" / "skybox" / "nz.png"
+                )
+            ));
+            game_object_system::setParent(scene, entity, entt::null);
+        }
+
         //size_t ITERATIONS = 1;
         //Prefab* prefabResource = scene.resources.prefabs.get(prefab);
         //for(size_t i = 0; i < ITERATIONS; i++){

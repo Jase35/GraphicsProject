@@ -9,11 +9,13 @@
 #include <cmath>
 #include <cstddef>
 #include <algorithm>
+#include <memory>
 #include <utility>
 #include <vector>
 
 #include "components/game_object.hpp"
 #include "components/camera.hpp"
+#include "components/cube_map.hpp"
 #include "composites/mesh.hpp"
 #include "composites/material.hpp"
 #include "util/resource_pool.hpp"
@@ -53,9 +55,18 @@ namespace engine{
         float refractiveIndex;
         float padding[2];
     };
+    struct GPUCubeMap{
+        GLuint64 xPos;
+        GLuint64 xNeg;
+        GLuint64 yPos;
+        GLuint64 yNeg;
+        GLuint64 zPos;
+        GLuint64 zNeg;
+    };
     
     static_assert(sizeof(GPUSphere) == 32);
     static_assert(sizeof(GPUMaterial) == 48);
+    static_assert(sizeof(GPUCubeMap) == 48);
     
     inline constexpr GLint INSTANCE_OFFSET_LOCATION = 0;
     inline constexpr size_t MAX_BONES = 128;

@@ -19,14 +19,18 @@ namespace engine{
             GLuint BVHNodesSSBO = 0;
             GLuint spheresSSBO = 0;
             GLuint materialsSSBO = 0;
+            GLuint cubeMapsSSBO = 0;
             GLuint spheresVAO = 0;
+            std::unique_ptr<Shader> skyboxShader;
             size_t instanceCapacity = 0;
             size_t sphereCapacity = 0;
             size_t materialCapacity = 0;
+            size_t cubeMapCapacity = 0;
             uint32_t frameIndex = 0;
             std::vector<InstanceData> instancesData;
             std::vector<GPUSphere> spheresData;
             std::vector<GPUMaterial> materialsData;
+            std::vector<GPUCubeMap> cubeMapsData;
 
             struct SphereBatch{
                 uint16_t materialId = 0;
@@ -144,6 +148,45 @@ namespace engine{
                 glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 7, materialsSSBO);
             }
 
+            void uploadCubeMaps(Scene& scene){
+                cubeMapsData.clear();
+
+                for(auto [entity, cubeMap, gameObject] : scene.registry.view<CubeMap, GameObject>().each()){
+                    if(!gameObject.active){
+                        continue;
+                    }
+
+                    cubeMapsData.push_back({
+                        cubeMap.textureHandles[0],
+                        cubeMap.textureHandles[1],
+                        cubeMap.textureHandles[2],
+                        cubeMap.textureHandles[3],
+                        cubeMap.textureHandles[4],
+                        cubeMap.textureHandles[5]
+                    });
+                }
+
+                glBindBuffer(GL_SHADER_STORAGE_BUFFER, cubeMapsSSBO);
+                if(cubeMapsData.size() > cubeMapCapacity || cubeMapCapacity == 0){
+                    cubeMapCapacity = std::max<size_t>(cubeMapsData.size(), 1);
+                    glBufferData(
+                        GL_SHADER_STORAGE_BUFFER,
+                        cubeMapCapacity * sizeof(GPUCubeMap),
+                        NULL,
+                        GL_DYNAMIC_DRAW
+                    );
+                }
+                if(!cubeMapsData.empty()){
+                    glBufferSubData(
+                        GL_SHADER_STORAGE_BUFFER,
+                        0,
+                        cubeMapsData.size() * sizeof(GPUCubeMap),
+                        cubeMapsData.data()
+                    );
+                }
+                glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 8, cubeMapsSSBO);
+            }
+
             void uploadSpheres(Scene& scene){
                 spheresData.clear();
                 sphereEntries.clear();
@@ -235,6 +278,26 @@ namespace engine{
                     glUniform1ui(INSTANCE_OFFSET_LOCATION, batch.first);
                     glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, static_cast<GLsizei>(batch.count));
                 }
+
+                glBindVertexArray(0);
+            }
+
+            void renderSkybox(){
+                if(!skyboxShader){
+                    skyboxShader = std::make_unique<Shader>(
+                        std::filesystem::current_path() / "res" / "shaders" / "skybox.vert",
+                        std::filesystem::current_path() / "res" / "shaders" / "skybox.frag"
+                    );
+                }
+
+                skyboxShader->bind();
+                glBindVertexArray(spheresVAO);
+
+                glDepthFunc(GL_LEQUAL);
+                glDepthMask(GL_FALSE);
+                glDrawArrays(GL_TRIANGLES, 0, 3);
+                glDepthMask(GL_TRUE);
+                glDepthFunc(GL_LESS);
 
                 glBindVertexArray(0);
             }
@@ -351,6 +414,7 @@ namespace engine{
                 glGenBuffers(1, &indicesSSBO);
                 glGenBuffers(1, &spheresSSBO);
                 glGenBuffers(1, &materialsSSBO);
+                glGenBuffers(1, &cubeMapsSSBO);
                 glGenBuffers(1, &BVHNodesSSBO);
                 glGenVertexArrays(1, &spheresVAO);
             }
@@ -386,6 +450,7 @@ namespace engine{
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, BVHNodesSSBO);
 
             uploadMaterials(scene.resources);
+            uploadCubeMaps(scene);
             uploadSpheres(scene);
 
             const uint32_t sphereCount = static_cast<uint32_t>(spheresData.size());
@@ -450,6 +515,7 @@ namespace engine{
             renderSpheres(scene);
 
             if(renderCount == 0){
+                renderSkybox();
                 return;
             }
             
@@ -515,6 +581,8 @@ namespace engine{
 
                 start = end;
             }
+
+            renderSkybox();
         }
 
         void shutdown(){
@@ -527,7 +595,9 @@ namespace engine{
             glDeleteBuffers(1, &spheresSSBO);
             glDeleteBuffers(1, &materialsSSBO);
             glDeleteBuffers(1, &BVHNodesSSBO);
+            glDeleteBuffers(1, &cubeMapsSSBO);
             glDeleteVertexArrays(1, &spheresVAO);
+            skyboxShader.reset();
             resolutionUBO = 0;
             cameraUBO = 0;
             bonesSSBO = 0;
@@ -537,16 +607,20 @@ namespace engine{
             spheresSSBO = 0;
             materialsSSBO = 0;
             BVHNodesSSBO = 0;
+            cubeMapsSSBO = 0;
             spheresVAO = 0;
             instanceCapacity = 0;
             sphereCapacity = 0;
             materialCapacity = 0;
+            cubeMapCapacity = 0;
             instancesData.clear();
             instancesData.shrink_to_fit();
             spheresData.clear();
             spheresData.shrink_to_fit();
             materialsData.clear();
             materialsData.shrink_to_fit();
+            cubeMapsData.clear();
+            cubeMapsData.shrink_to_fit();
             sphereEntries.clear();
             sphereEntries.shrink_to_fit();
             sphereBatches.clear();

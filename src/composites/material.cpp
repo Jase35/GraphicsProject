@@ -23,6 +23,21 @@ namespace engine{
         return getTextureHandle && makeTextureHandleResident && makeTextureHandleNonResident;
     }
 
+    GLuint64 createBindlessTextureHandle(GLuint texture){
+        if(!getTextureHandle){
+            return 0;
+        }
+        GLuint64 handle = getTextureHandle(texture);
+        makeTextureHandleResident(handle);
+        return handle;
+    }
+
+    void releaseBindlessTextureHandle(GLuint64 handle){
+        if(handle != 0 && makeTextureHandleNonResident){
+            makeTextureHandleNonResident(handle);
+        }
+    }
+
     Material::Material(
         Handle<Shader> shader,
         const vec4 baseColor, 

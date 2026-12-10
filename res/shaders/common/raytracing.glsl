@@ -65,6 +65,15 @@ struct BVHNode{
     uint count; // 0 means inner node.
 };
 
+struct CubeMap{
+    sampler2D xPos;
+    sampler2D xNeg;
+    sampler2D yPos;
+    sampler2D yNeg;
+    sampler2D zPos;
+    sampler2D zNeg;
+};
+
 layout (std430, binding = 0) readonly buffer InstanceBuffer{
     InstanceData instances[];
 };
@@ -87,6 +96,10 @@ layout (std430, binding = 6) readonly buffer BVHNodeBuffer{
 
 layout (std430, binding = 7) readonly buffer MaterialBuffer{
     GPUMaterial materials[];
+};
+
+layout (std430, binding = 8) readonly buffer CubeMapBuffer{
+    CubeMap cubeMaps[];
 };
 
 /*layout (std430, binding = 6) readonly buffer InstanceBuffer{
@@ -203,7 +216,7 @@ float randomFloat(inout uint seed){
     return float(seed >> 8u) * (1.0 / 16777216.0);
 }
 
-vec3 randomUnitVector(inout uint seed){
+vec3 randomNormal(inout uint seed){
     float z = (randomFloat(seed) * 2.0) - 1.0;
     float angle = randomFloat(seed) * 2.0 * PI;
     float r = sqrt(max(0.0, 1.0 - (z * z)));
@@ -211,7 +224,7 @@ vec3 randomUnitVector(inout uint seed){
 }
 
 vec3 cosineSampleHemisphere(vec3 normal, inout uint seed){
-    vec3 direction = normal + randomUnitVector(seed);
+    vec3 direction = normal + randomNormal(seed);
     float lengthSquared = dot(direction, direction);
     return lengthSquared > 1e-8 ? direction * inversesqrt(lengthSquared) : normal;
 }
@@ -371,6 +384,49 @@ bool traceScene(vec3 origin, vec3 direction, out vec3 hitPosition, out vec3 hitN
     return true;
 }
 
+vec3 environmentColor(vec3 direction){
+    if(cubeMaps.length() == 0){
+        return ENVIRONMENT_COLOR;
+    }
+
+    CubeMap cm = cubeMaps[0];
+
+    vec3 a = abs(direction);
+    sampler2D side;
+    vec2 uv;
+    if(a.x >= a.y && a.x >= a.z){
+        // X
+        side = (direction.x >= 0.0) ? cm.xPos : cm.xNeg;
+        uv = (
+            (direction.x >= 0.0) ? 
+            vec2(-direction.z, -direction.y) : 
+            vec2(direction.z, -direction.y)
+        ) / a.x;
+    }else{
+        if(a.y >= a.z){
+            // Y
+            side = (direction.y >= 0.0) ? cm.yPos : cm.yNeg;
+            uv = (
+                (direction.y >= 0.0) ? 
+                vec2(direction.x, direction.z) : 
+                vec2(direction.x, -direction.z)
+            ) / a.y;
+        }else{
+            // Z
+            side = (direction.z >= 0.0) ? cm.zPos : cm.zNeg;
+            uv = (
+                (direction.z >= 0.0) ? 
+                vec2(direction.x, -direction.y) : 
+                vec2(-direction.x, -direction.y)
+            ) / a.z;
+        }
+    }
+    uv *= 0.5;
+    uv += 0.5;
+
+    return textureLod(side, uv, 0.0).rgb;
+}
+
 vec3 tracePath(inout uint seed, uint startMaterial, vec4 startColor, vec3 startPosition, vec3 startNormal){
     vec3 hitPosition = startPosition;
     vec3 hitNormal = normalize(startNormal);
@@ -394,7 +450,7 @@ vec3 tracePath(inout uint seed, uint startMaterial, vec4 startColor, vec3 startP
             hitNormal = -hitNormal;
         }
 
-        vec3 outgoingDirection;
+        vec3 outDirection;
         vec3 offsetNormal = hitNormal;
         if(materialType == MATERIAL_DIALECTRIC){
             float ior = max(materials[hitMaterial].refractiveIndex, 1e-4);
@@ -407,31 +463,31 @@ vec3 tracePath(inout uint seed, uint startMaterial, vec4 startColor, vec3 startP
             float reflectance = r0 + ((1.0 - r0) * pow(1.0 - cosTheta, 5.0));
 
             if((eta * sinTheta) > 1.0 || randomFloat(seed) < reflectance){
-                outgoingDirection = reflect(incomingDirection, hitNormal);
+                outDirection = reflect(incomingDirection, hitNormal);
             }else{
-                outgoingDirection = refract(incomingDirection, hitNormal, eta);
+                outDirection = refract(incomingDirection, hitNormal, eta);
                 offsetNormal = -hitNormal; // Continue on the far side of the surface.
             }
-            outgoingDirection = normalize(outgoingDirection);
+            outDirection = normalize(outDirection);
         }else if(materialType == MATERIAL_SPECULAR){
             vec3 mirrorDirection = reflect(incomingDirection, hitNormal);
-            outgoingDirection = normalize(mirrorDirection + (materials[hitMaterial].roughness * randomUnitVector(seed)));
-            if(dot(outgoingDirection, hitNormal) <= 0.0){
+            outDirection = normalize(mirrorDirection + (materials[hitMaterial].roughness * randomNormal(seed)));
+            if(dot(outDirection, hitNormal) <= 0.0){
                 break; // Scattered into the surface.
             }
         }else if(materialType == MATERIAL_DIFFUSE){
-            outgoingDirection = cosineSampleHemisphere(hitNormal, seed);
+            outDirection = cosineSampleHemisphere(hitNormal, seed);
         }else{
-            outgoingDirection = normalize(reflect(incomingDirection, hitNormal));
+            outDirection = normalize(reflect(incomingDirection, hitNormal));
         }
         throughput *= hitColor;
 
-        if(!traceScene(hitPosition + (offsetNormal * SURFACE_OFFSET), outgoingDirection, hitPosition, hitNormal, hitColor, hitMaterial)){
-            radiance += throughput * ENVIRONMENT_COLOR;
+        if(!traceScene(hitPosition + (offsetNormal * SURFACE_OFFSET), outDirection, hitPosition, hitNormal, hitColor, hitMaterial)){ 
+            radiance += throughput * environmentColor(outDirection);
             break;
         }
 
-        incomingDirection = outgoingDirection;
+        incomingDirection = outDirection;
     }
 
     return radiance;

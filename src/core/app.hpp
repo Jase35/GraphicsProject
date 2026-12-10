@@ -16,6 +16,7 @@
 #include "util/debug.hpp"
 #include "util/asset_loading.hpp"
 #include "components/renderer.hpp"
+#include "components/cube_map.hpp"
 
 namespace engine{
     class App{

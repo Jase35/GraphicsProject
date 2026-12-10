@@ -27,6 +27,10 @@ namespace engine{
     // Must be called after a GL context is current.
     bool loadBindlessTextureFunctions();
 
+    // Returns 0 if bindless textures are unavailable.
+    GLuint64 createBindlessTextureHandle(GLuint texture);
+    void releaseBindlessTextureHandle(GLuint64 handle);
+
     struct Material{
         Material(Handle<Shader> shader, const vec4 baseColor, Image textureImage, MaterialType type = MaterialType::Diffuse, float emissionStrength = 1.0f, float roughness = 0.0f, float refractiveIndex = 1.5f);
 
