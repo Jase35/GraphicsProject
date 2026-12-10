@@ -299,13 +299,31 @@ namespace engine{
         glGenFramebuffers(1, &msFBO);
         glGenRenderbuffers(1, &msColor);
         glGenRenderbuffers(1, &msDepth);
+
         glBindFramebuffer(GL_FRAMEBUFFER, msFBO);
         glBindRenderbuffer(GL_RENDERBUFFER, msColor);
+
         glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, width, height);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, msColor);
+        glFramebufferRenderbuffer(
+            GL_FRAMEBUFFER,
+            GL_COLOR_ATTACHMENT0,
+            GL_RENDERBUFFER,
+            msColor
+        );
         glBindRenderbuffer(GL_RENDERBUFFER, msDepth);
-        glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH24_STENCIL8, width, height);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, msDepth);
+        glRenderbufferStorageMultisample(
+            GL_RENDERBUFFER, 
+            samples, 
+            GL_DEPTH24_STENCIL8,
+            width,
+            height
+        );
+        glFramebufferRenderbuffer(
+            GL_FRAMEBUFFER, 
+            GL_DEPTH_STENCIL_ATTACHMENT, 
+            GL_RENDERBUFFER,
+            msDepth
+        );
         const bool msComplete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
 
         GLuint resolveFBO = 0, resolveColor = 0;
@@ -313,6 +331,7 @@ namespace engine{
         glGenRenderbuffers(1, &resolveColor);
         glBindFramebuffer(GL_FRAMEBUFFER, resolveFBO);
         glBindRenderbuffer(GL_RENDERBUFFER, resolveColor);
+        
         glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, width, height);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, resolveColor);
         const bool resolveComplete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
@@ -325,11 +344,26 @@ namespace engine{
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
             game_object_system::prerender(scene);
-            render_system::render(scene, ivec2(width, height), static_cast<float>(width) / static_cast<float>(height));
+            render_system::render(
+                scene, 
+                ivec2(width, height), 
+                static_cast<float>(width) / static_cast<float>(height)
+            );
 
             glBindFramebuffer(GL_READ_FRAMEBUFFER, msFBO);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolveFBO);
-            glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            glBlitFramebuffer(
+                0, 
+                0, 
+                width, 
+                height, 
+                0, 
+                0, 
+                width,
+                height,
+                GL_COLOR_BUFFER_BIT,
+                GL_NEAREST
+            );
 
             std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 3);
             glBindFramebuffer(GL_READ_FRAMEBUFFER, resolveFBO);
@@ -337,16 +371,25 @@ namespace engine{
             glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
 
             stbi_flip_vertically_on_write(1);
-            result = stbi_write_png(path.string().c_str(), width, height, 3, pixels.data(), width * 3) != 0;
+            result = stbi_write_png(
+                path.string().c_str(), 
+                width, 
+                height, 
+                3,
+                pixels.data(), 
+                width * 3
+            ) != 0;
             stbi_flip_vertically_on_write(0);
         }
 
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glBindRenderbuffer(GL_RENDERBUFFER, 0);
+
         glDeleteFramebuffers(1, &msFBO);
         glDeleteFramebuffers(1, &resolveFBO);
         glDeleteRenderbuffers(1, &msColor);
         glDeleteRenderbuffers(1, &msDepth);
+
         glDeleteRenderbuffers(1, &resolveColor);
 
         const ivec2 resolution = window.getResolution();

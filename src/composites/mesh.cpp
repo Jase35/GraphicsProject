@@ -2,14 +2,14 @@
 
 namespace engine{
     namespace{
-        struct BuildTriangle{
+        struct TriangleTemp{
             uint32_t i0, i1, i2;
-            vec3 centroid;
+            vec3 cent;
             vec3 boundMin, boundMax;
         };
         
-        constexpr uint32_t BVH_PARALLEL_MIN_TRIANGLES = 4096;
-        constexpr uint32_t BVH_PARALLEL_MIN_CHUNK = 16384;
+        constexpr uint32_t BVH_MIN_TRIANGLES = 4096;
+        constexpr uint32_t BVH_MIN_CHUNK = 16384;
 
         uint32_t workerCount(){
             const uint32_t hardware = std::thread::hardware_concurrency();
@@ -17,30 +17,31 @@ namespace engine{
         }
 
         template<typename Function>
-        void parallelFor(uint32_t count, Function&& function){
-            const uint32_t threadCount = std::min(workerCount(), std::max(1u, count / BVH_PARALLEL_MIN_CHUNK));
+        void parallelFor(uint32_t count, Function&& fn){
+            const uint32_t threadCount = std::min(workerCount(), std::max(1u, count / BVH_MIN_CHUNK));
             if(threadCount <= 1){
-                function(0u, count);
+                fn(0u, count);
                 return;
             }
 
             std::vector<std::thread> threads;
             threads.reserve(threadCount - 1);
+
             const uint32_t chunk = (count + threadCount - 1) / threadCount;
             for(uint32_t t = 1; t < threadCount; t++){
                 const uint32_t begin = std::min(count, t * chunk);
                 const uint32_t end = std::min(count, begin + chunk);
-                threads.emplace_back([&function, begin, end](){ function(begin, end); });
+                threads.emplace_back([&fn, begin, end](){ fn(begin, end); });
             }
-            function(0u, std::min(count, chunk));
+            fn(0u, std::min(count, chunk));
             for(std::thread& thread : threads){
                 thread.join();
             }
         }
 
-        bool prepareNode(
+        bool prepSplit(
             BVHNode& node,
-            std::vector<BuildTriangle>& triangles,
+            std::vector<TriangleTemp>& triangles,
             uint32_t first,
             uint32_t count,
             uint32_t depth,
@@ -48,22 +49,22 @@ namespace engine{
         ){
             vec3 boundMin(std::numeric_limits<float>::max());
             vec3 boundMax(std::numeric_limits<float>::lowest());
-            vec3 centroidMin(std::numeric_limits<float>::max());
-            vec3 centroidMax(std::numeric_limits<float>::lowest());
+            vec3 centMin(std::numeric_limits<float>::max());
+            vec3 centMax(std::numeric_limits<float>::lowest());
 
             for(uint32_t i = first; i < first + count; i++){
-                const BuildTriangle& triangle = triangles[i];
+                const TriangleTemp& triangle = triangles[i];
 
                 boundMin = glm::min(boundMin, triangle.boundMin);
                 boundMax = glm::max(boundMax, triangle.boundMax);
-                centroidMin = glm::min(centroidMin, triangle.centroid);
-                centroidMax = glm::max(centroidMax, triangle.centroid);
+                centMin = glm::min(centMin, triangle.cent);
+                centMax = glm::max(centMax, triangle.cent);
             }
 
             node.boundMin = boundMin;
             node.boundMax = boundMax;
 
-            const vec3 extent = centroidMax - centroidMin;
+            const vec3 extent = centMax - centMin;
             const int axis = extent.x > extent.y
                 ? (extent.x > extent.z ? 0 : 2)
                 : (extent.y > extent.z ? 1 : 2);
@@ -79,8 +80,8 @@ namespace engine{
                 triangles.begin() + first,
                 triangles.begin() + mid,
                 triangles.begin() + first + count,
-                [axis](const BuildTriangle& left, const BuildTriangle& right){
-                    return left.centroid[axis] < right.centroid[axis];
+                [axis](const TriangleTemp& left, const TriangleTemp& right){
+                    return left.cent[axis] < right.cent[axis];
                 }
             );
             return true;
@@ -88,14 +89,14 @@ namespace engine{
 
         void buildNode(
             std::vector<BVHNode>& nodes,
-            std::vector<BuildTriangle>& triangles,
+            std::vector<TriangleTemp>& triangles,
             uint32_t nodeIndex,
             uint32_t first,
             uint32_t count,
             uint32_t depth
         ){
             uint32_t mid = 0;
-            if(!prepareNode(nodes[nodeIndex], triangles, first, count, depth, mid)){
+            if(!prepSplit(nodes[nodeIndex], triangles, first, count, depth, mid)){
                 return;
             }
 
@@ -108,37 +109,37 @@ namespace engine{
             buildNode(nodes, triangles, left + 1, mid, first + count - mid, depth + 1);
         }
 
-        void spliceSubtree(std::vector<BVHNode>& nodes, uint32_t rootIndex, const std::vector<BVHNode>& subtree){
-            const uint32_t base = static_cast<uint32_t>(nodes.size()) - 1; // Local index 1 maps to nodes.size().
-            auto rebase = [base](BVHNode node){
+        void splitSubtree(std::vector<BVHNode>& nodes, uint32_t rootIndex, const std::vector<BVHNode>& subtree){
+            const uint32_t base = static_cast<uint32_t>(nodes.size()) - 1; // Index 1 is to nodes.size().
+            auto nudge = [base](BVHNode node){
                 if(node.count == 0){
                     node.leftVsStart += base;
                 }
                 return node;
             };
 
-            nodes[rootIndex] = rebase(subtree[0]);
+            nodes[rootIndex] = nudge(subtree[0]);
             for(size_t i = 1; i < subtree.size(); i++){
-                nodes.push_back(rebase(subtree[i]));
+                nodes.push_back(nudge(subtree[i]));
             }
         }
 
-        void buildNodeParallel(
+        void buildThreaded(
             std::vector<BVHNode>& nodes,
-            std::vector<BuildTriangle>& triangles,
+            std::vector<TriangleTemp>& triangles,
             uint32_t nodeIndex,
             uint32_t first,
             uint32_t count,
             uint32_t depth,
-            uint32_t threadBudget
+            uint32_t threadsLeft
         ){
-            if(threadBudget <= 1 || count < BVH_PARALLEL_MIN_TRIANGLES){
+            if(threadsLeft <= 1 || count < BVH_MIN_TRIANGLES){
                 buildNode(nodes, triangles, nodeIndex, first, count, depth);
                 return;
             }
 
             uint32_t mid = 0;
-            if(!prepareNode(nodes[nodeIndex], triangles, first, count, depth, mid)){
+            if(!prepSplit(nodes[nodeIndex], triangles, first, count, depth, mid)){
                 return;
             }
 
@@ -149,22 +150,22 @@ namespace engine{
 
             const uint32_t leftCount = mid - first;
             const uint32_t rightCount = first + count - mid;
-            const uint32_t leftBudget = threadBudget / 2;
-            const uint32_t rightBudget = threadBudget - leftBudget;
+            const uint32_t leftThreads = threadsLeft / 2;
+            const uint32_t rightThreads = threadsLeft - leftThreads;
 
             std::vector<BVHNode> leftNodes(1);
             std::vector<BVHNode> rightNodes(1);
             leftNodes.reserve(2 * leftCount);
             rightNodes.reserve(2 * rightCount);
 
-            std::thread leftThread([&](){
-                buildNodeParallel(leftNodes, triangles, 0, first, leftCount, depth + 1, leftBudget);
+            std::thread worker([&](){
+                buildThreaded(leftNodes, triangles, 0, first, leftCount, depth + 1, leftThreads);
             });
-            buildNodeParallel(rightNodes, triangles, 0, mid, rightCount, depth + 1, rightBudget);
-            leftThread.join();
+            buildThreaded(rightNodes, triangles, 0, mid, rightCount, depth + 1, rightThreads);
+            worker.join();
 
-            spliceSubtree(nodes, left, leftNodes);
-            spliceSubtree(nodes, left + 1, rightNodes);
+            splitSubtree(nodes, left, leftNodes);
+            splitSubtree(nodes, left + 1, rightNodes);
         }
     }
 
@@ -293,11 +294,11 @@ namespace engine{
             return;
         }
 
-        std::vector<BuildTriangle> triangles(triangleCount);
+        std::vector<TriangleTemp> triangles(triangleCount);
         std::atomic<bool> invalidIndex{false};
         parallelFor(triangleCount, [&](uint32_t begin, uint32_t end){
             for(uint32_t i = begin; i < end; i++){
-                BuildTriangle& triangle = triangles[i];
+                TriangleTemp& triangle = triangles[i];
                 triangle.i0 = indices[i * 3];
                 triangle.i1 = indices[(i * 3) + 1];
                 triangle.i2 = indices[(i * 3) + 2];
@@ -313,7 +314,7 @@ namespace engine{
 
                 triangle.boundMin = glm::min(p0, glm::min(p1, p2));
                 triangle.boundMax = glm::max(p0, glm::max(p1, p2));
-                triangle.centroid = (p0 + p1 + p2) / 3.0f;
+                triangle.cent = (p0 + p1 + p2) / 3.0f;
             }
         });
         if(invalidIndex.load()){
@@ -322,7 +323,7 @@ namespace engine{
 
         nodes.reserve(2 * triangleCount);
         nodes.resize(1);
-        buildNodeParallel(nodes, triangles, 0, 0, triangleCount, 0, workerCount());
+        buildThreaded(nodes, triangles, 0, 0, triangleCount, 0, workerCount());
 
         parallelFor(triangleCount, [&](uint32_t begin, uint32_t end){
             for(uint32_t i = begin; i < end; i++){

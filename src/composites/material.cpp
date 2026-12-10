@@ -74,7 +74,7 @@ namespace engine{
                 textureHandle = getTextureHandle(textureGLId);
                 makeTextureHandleResident(textureHandle);
             }else{
-                printf("Bindless textures unavailable; texture will be ignored.\n");
+                printf("Bindless textures unavailable and will be ignored.\n");
             }
         }
     }
