@@ -11,7 +11,7 @@ namespace engine{
         PFN_glMakeTextureHandleNonResidentARB makeTextureHandleNonResident = nullptr;
     }
 
-    bool loadBindlessTextureFunctions(){
+    bool loadBindlessTexture(){
         if(!glfwExtensionSupported("GL_ARB_bindless_texture")){
             return false;
         }

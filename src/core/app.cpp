@@ -14,7 +14,7 @@ namespace engine{
             return -1;
         }
 
-        if(!loadBindlessTextureFunctions()){
+        if(!loadBindlessTexture()){
             printf("GL_ARB_bindless_texture is not supported.\n");
             return -1;
         }
@@ -35,11 +35,8 @@ namespace engine{
 
         if(saveImage){
             const std::filesystem::path savePath = std::filesystem::current_path() / "render.png";
-            if(saveRender(savePath, SAVE_WIDTH, SAVE_HEIGHT)){
-                printf("Saved to %s\n", savePath.string().c_str());
-            }else{
-                printf("Failed to save render to %s\n", savePath.string().c_str());
-            }
+            saveRender(savePath, SAVE_WIDTH, SAVE_HEIGHT);
+            printf("Saved to %s\n", savePath.string().c_str());
         }
 
         runFrames();
@@ -290,10 +287,8 @@ namespace engine{
         thirdGameObject.position = vec3(1.0f, 0.0f, 0.0f);*/
     }
 
-    bool App::saveRender(const std::filesystem::path& path, int width, int height){
-        GLint maxSamples = 0;
-        glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
-        const GLsizei samples = std::min<GLint>(Window::MSAA_SAMPLES, maxSamples);
+    void App::saveRender(const std::filesystem::path& path, int width, int height){
+        const GLsizei samples = Window::MSAA_SAMPLES;
 
         GLuint msFBO = 0, msColor = 0, msDepth = 0;
         glGenFramebuffers(1, &msFBO);
@@ -324,63 +319,59 @@ namespace engine{
             GL_RENDERBUFFER,
             msDepth
         );
-        const bool msComplete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
 
         GLuint resolveFBO = 0, resolveColor = 0;
         glGenFramebuffers(1, &resolveFBO);
         glGenRenderbuffers(1, &resolveColor);
         glBindFramebuffer(GL_FRAMEBUFFER, resolveFBO);
         glBindRenderbuffer(GL_RENDERBUFFER, resolveColor);
-        
+
         glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, width, height);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, resolveColor);
-        const bool resolveComplete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
 
-        bool result = false;
-        if(msComplete && resolveComplete){
-            glBindFramebuffer(GL_FRAMEBUFFER, msFBO);
-            glViewport(0, 0, width, height);
-            glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glBindFramebuffer(GL_FRAMEBUFFER, msFBO);
+        glViewport(0, 0, width, height);
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-            game_object_system::prerender(scene);
-            render_system::render(
-                scene, 
-                ivec2(width, height), 
-                static_cast<float>(width) / static_cast<float>(height)
-            );
+        game_object_system::prerender(scene);
+        render_system::render(
+            scene, 
+            ivec2(width, height), 
+            static_cast<float>(width) / static_cast<float>(height)
+        );
 
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, msFBO);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolveFBO);
-            glBlitFramebuffer(
-                0, 
-                0, 
-                width, 
-                height, 
-                0, 
-                0, 
-                width,
-                height,
-                GL_COLOR_BUFFER_BIT,
-                GL_NEAREST
-            );
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, msFBO);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolveFBO);
+        glBlitFramebuffer(
+            0, 
+            0, 
+            width, 
+            height, 
+            0, 
+            0, 
+            width,
+            height,
+            GL_COLOR_BUFFER_BIT,
+            GL_NEAREST
+        );
 
-            std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 3);
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, resolveFBO);
-            glPixelStorei(GL_PACK_ALIGNMENT, 1);
-            glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+        std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 3);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, resolveFBO);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
 
-            stbi_flip_vertically_on_write(1);
-            result = stbi_write_png(
-                path.string().c_str(), 
-                width, 
-                height, 
-                3,
-                pixels.data(), 
-                width * 3
-            ) != 0;
-            stbi_flip_vertically_on_write(0);
-        }
+        stbi_flip_vertically_on_write(1);
+        stbi_write_png(
+            path.string().c_str(), 
+            width, 
+            height, 
+            3,
+            pixels.data(), 
+            width * 3
+        ) != 0;
 
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glBindRenderbuffer(GL_RENDERBUFFER, 0);
@@ -394,8 +385,6 @@ namespace engine{
 
         const ivec2 resolution = window.getResolution();
         glViewport(0, 0, resolution.x, resolution.y);
-
-        return result;
     }
 
     void App::update(float deltaTime){

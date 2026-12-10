@@ -33,7 +33,7 @@ namespace engine{
 
         private:
         void runFrames();
-        bool saveRender(const std::filesystem::path& path, int width, int height);
+        void saveRender(const std::filesystem::path& path, int width, int height);
         std::string appName;
         bool editorOpen;
         bool titleDebug;

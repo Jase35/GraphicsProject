@@ -13,7 +13,6 @@ const float FLOAT_MAX = 3.402823466e+38;
 const float PI = 3.14159265358979323846;
 const float SURFACE_OFFSET = 0.0001;
 const vec3 ENVIRONMENT_COLOR = vec3(0.0);
-const float EXPOSURE = 1.0;
 
 layout (std140, binding = 0) uniform ResolutionBuffer{
     ivec2 windowResolution;
@@ -646,7 +645,6 @@ vec3 tracePath(inout uint seed, uint startMaterial, vec4 startColor, vec3 startP
 }
 
 vec3 toneMap(vec3 color){
-    color *= EXPOSURE;
     return clamp((color * ((2.51 * color) + 0.03)) / ((color * ((2.43 * color) + 0.59)) + 0.14), 0.0, 1.0);
 }
 

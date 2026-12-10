@@ -310,13 +310,13 @@ namespace engine{
                 sortedKeysSwap.resize(count);
                 sortedIndicesSwap.resize(count);
 
-                uint32_t histograms[PASS_COUNT][256] = {};
+                uint32_t table[PASS_COUNT][256] = {};
                 for(uint32_t i = 0; i < count; i++){
                     const uint64_t key = keys[i];
                     sortedKeys[i] = key;
                     sortedIndices[i] = i;
                     for(uint32_t pass = 0; pass < PASS_COUNT; pass++){
-                        histograms[pass][(key >> (pass * 8)) & 0xFF]++;
+                        table[pass][(key >> (pass * 8)) & 0xFF]++;
                     }
                 }
 
@@ -326,9 +326,9 @@ namespace engine{
 
                 for(uint32_t pass = 0; pass < PASS_COUNT; pass++){
                     const uint32_t shift = pass * 8;
-                    const uint32_t* histogram = histograms[pass];
+                    const uint32_t* hist = table[pass];
 
-                    if(histogram[(sortedKeys[0] >> shift) & 0xFF] == count){
+                    if(hist[(sortedKeys[0] >> shift) & 0xFF] == count){
                         continue;
                     }
 
@@ -337,7 +337,7 @@ namespace engine{
 
                     for(uint32_t digit = 0; digit < 256; digit++){
                         offsets[digit] = sum;
-                        sum += histogram[digit];
+                        sum += hist[digit];
                     }
 
                     for(uint32_t i = 0; i < count; i++){
@@ -597,41 +597,6 @@ namespace engine{
             glDeleteBuffers(1, &BVHNodesSSBO);
             glDeleteBuffers(1, &cubeMapsSSBO);
             glDeleteVertexArrays(1, &spheresVAO);
-            skyboxShader.reset();
-            resolutionUBO = 0;
-            cameraUBO = 0;
-            bonesSSBO = 0;
-            instancesSSBO = 0;
-            verticesSSBO = 0;
-            indicesSSBO = 0;
-            spheresSSBO = 0;
-            materialsSSBO = 0;
-            BVHNodesSSBO = 0;
-            cubeMapsSSBO = 0;
-            spheresVAO = 0;
-            instanceCapacity = 0;
-            sphereCapacity = 0;
-            materialCapacity = 0;
-            cubeMapCapacity = 0;
-            instancesData.clear();
-            instancesData.shrink_to_fit();
-            spheresData.clear();
-            spheresData.shrink_to_fit();
-            materialsData.clear();
-            materialsData.shrink_to_fit();
-            cubeMapsData.clear();
-            cubeMapsData.shrink_to_fit();
-            sphereEntries.clear();
-            sphereEntries.shrink_to_fit();
-            sphereBatches.clear();
-            sphereBatches.shrink_to_fit();
-            meshRanges.clear();
-            meshRanges.shrink_to_fit();
-            uploadedGeometryRevision = 0xFFFFFFFF;
-            sortedKeys = {};
-            sortedKeysSwap = {};
-            sortedIndices = {};
-            sortedIndicesSwap = {};
         }
     }
 }

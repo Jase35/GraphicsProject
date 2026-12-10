@@ -25,7 +25,7 @@ namespace engine{
     };
 
     // Must be called after a GL context is current.
-    bool loadBindlessTextureFunctions();
+    bool loadBindlessTexture();
 
     // Returns 0 if bindless textures are nor available.
     GLuint64 createBindlessTextureHandle(GLuint texture);
