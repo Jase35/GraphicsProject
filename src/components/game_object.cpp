@@ -95,14 +95,6 @@ namespace engine{
             setParent(scene.registry, scene.firstRoot, child, parent);
         }
 
-        void debugUpdate(entt::registry& registry, const float& deltaTime){
-            for(auto [entity, gameObject] : registry.view<GameObject>(entt::exclude<Camera>).each()){
-                //printf((std::to_string(gameObject.rotation.y) + "\n").c_str());
-                gameObject.rotation.y += 1.0f * deltaTime;
-                gameObject.rotation.y = std::fmod(gameObject.rotation.y, 2 * 3.14159265358979323846);
-            }
-        }
-
         void prerender(Scene& scene){
             scene.renderList.clear();
             prerender(scene, scene.firstRoot, mat4(1.0f)); // Pass in identity.
@@ -127,7 +119,7 @@ namespace engine{
                             scene.renderList.add(
                                 (static_cast<uint64_t>(renderer->layer) << 56) |
                                     (static_cast<uint64_t>(material->shader.index) << 40) |
-                                    (static_cast<uint64_t>(renderer->material.index) << 24) | // TODO implement material
+                                    (static_cast<uint64_t>(renderer->material.index) << 24) |
                                     (static_cast<uint64_t>(renderer->mesh.index) << 8) |
                                     (static_cast<uint64_t>(0)),
                                 entity,

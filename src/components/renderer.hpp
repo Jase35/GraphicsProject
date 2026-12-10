@@ -49,12 +49,13 @@ namespace engine{
     struct GPUMaterial{
         vec4 baseColor;
         int32_t type;
-        float emissionStrength;
+        float emission;
         GLuint64 colorTexture;
         float roughness;
-        float refractiveIndex;
+        float refractive;
         float padding[2];
     };
+    
     struct GPUCubeMap{
         GLuint64 xPos;
         GLuint64 xNeg;

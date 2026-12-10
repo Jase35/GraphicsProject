@@ -27,12 +27,12 @@ namespace engine{
     // Must be called after a GL context is current.
     bool loadBindlessTextureFunctions();
 
-    // Returns 0 if bindless textures are unavailable.
+    // Returns 0 if bindless textures are nor available.
     GLuint64 createBindlessTextureHandle(GLuint texture);
     void releaseBindlessTextureHandle(GLuint64 handle);
 
     struct Material{
-        Material(Handle<Shader> shader, const vec4 baseColor, Image textureImage, MaterialType type = MaterialType::Diffuse, float emissionStrength = 1.0f, float roughness = 0.0f, float refractiveIndex = 1.5f);
+        Material(Handle<Shader> shader, const vec4 baseColor, Image textureImage, MaterialType type = MaterialType::Diffuse, float emission = 1.0f, float roughness = 0.0f, float refractive = 1.5f);
 
         ~Material();
 
@@ -44,9 +44,9 @@ namespace engine{
         Handle<Shader> shader{};
         vec4 baseColor{1.0f};
         MaterialType type = MaterialType::Diffuse;
-        float emissionStrength = 1.0f;
+        float emission = 1.0f;
         float roughness = 0.0f;
-        float refractiveIndex = 1.5f; // Only used by dielectric materials.
+        float refractive = 1.5f;
         Image textureImage{};
 
         GLuint textureGLId = 0;
@@ -55,6 +55,4 @@ namespace engine{
         private:
         void release();
     };
-
-    //C:/msys64/ucrt64/bin/../lib/gcc/x86_64-w64-mingw32/15.2.0/../../../../x86_64-w64-mingw32/bin/ld.exe: build/obj/components/renderer.o:renderer.cpp:(.text+0xed70): multiple definition of `stbi_failure_reason'; build/obj/components/game_object.o:game_object.cp:(.text+0xdd90): first defined here
 }

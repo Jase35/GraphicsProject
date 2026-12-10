@@ -32,8 +32,7 @@ namespace engine{
         void destroy(Scene& scene, entt::entity gameObject);
         void setParent(entt::registry& registry, entt::entity firstRoot, entt::entity child, entt::entity parent);
         void setParent(Scene& scene, entt::entity child, entt::entity parent);
-
-        void debugUpdate(entt::registry& registry, const float& deltaTime);
+        
         void prerender(Scene& scene);
         void prerender(Scene& scene, entt::entity entity, const mat4& ancestorTransform);
 

@@ -9,7 +9,7 @@ namespace asset_loading{
         int width, height, channels;
         unsigned char* data = stbi_load(path.string().c_str(), &width, &height, &channels, 4);
         if(!data){
-            printf("Failed to load image: %s\n", path.string().c_str());
+            printf("Failed to load image at %s\n", path.string().c_str());
             return {};
         }
         return Image(width, height, data);
@@ -138,7 +138,6 @@ namespace asset_loading{
                 Image{}
             )));
         }
-        // TODO add constant for no material.
 
         size_t nodeCount = asset.nodes.size();
         if(nodeCount > 0){

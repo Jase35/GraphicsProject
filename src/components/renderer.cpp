@@ -121,10 +121,10 @@ namespace engine{
                     GPUMaterial& gpuMaterial = materialsData[i];
                     gpuMaterial.baseColor = material->baseColor;
                     gpuMaterial.type = static_cast<int32_t>(material->type);
-                    gpuMaterial.emissionStrength = material->emissionStrength;
+                    gpuMaterial.emission = material->emission;
                     gpuMaterial.colorTexture = material->textureHandle;
                     gpuMaterial.roughness = material->roughness;
-                    gpuMaterial.refractiveIndex = material->refractiveIndex;
+                    gpuMaterial.refractive = material->refractive;
                 }
 
                 glBindBuffer(GL_SHADER_STORAGE_BUFFER, materialsSSBO);
@@ -439,8 +439,8 @@ namespace engine{
             glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, boneMatrices.size() * sizeof(mat4), boneMatrices.data());
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, bonesSSBO);
 
-            if(uploadedGeometryRevision != scene.resources.meshes.revision()){
-                uploadedGeometryRevision = scene.resources.meshes.revision();
+            if(uploadedGeometryRevision != scene.resources.meshes.currentVersion()){
+                uploadedGeometryRevision = scene.resources.meshes.currentVersion();
                 uploadGeometry(scene.resources);
             }
 

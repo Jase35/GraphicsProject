@@ -33,7 +33,7 @@ namespace engine{
         Image zPos;
         Image zNeg;
 
-        // Ordered +X, -X, +Y, -Y, +Z, -Z.
+        // Order: +X, -X, +Y, -Y, +Z, -Z.
         std::array<GLuint, 6> textureGLIds{};
         std::array<GLuint64, 6> textureHandles{};
 

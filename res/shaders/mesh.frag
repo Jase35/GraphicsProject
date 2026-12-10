@@ -1,6 +1,6 @@
-sample in vec3 fragPosition;
-sample in vec3 fragNormal;
-sample in vec2 fragTextureUV;
+in vec3 fragPosition;
+in vec3 fragNormal;
+in vec2 fragTextureUV;
 flat in uint fragInstance;
 
 out vec4 FragColor;

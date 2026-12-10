@@ -6,7 +6,7 @@
 #define MATERIAL_DIALECTRIC 2
 #define MATERIAL_EMISSIVE   3
 
-const int MAX_REFLECTIONS = 50;
+const int MAX_REFLECTIONS = 8;
 const int SAMPLES_PER_PIXEL = 64;
 const int MAX_TRAVERSAL_STACK = 32;
 const float FLOAT_MAX = 3.402823466e+38;
@@ -42,10 +42,10 @@ struct GPUSphere{
 struct GPUMaterial{
     vec4 baseColor;
     int type; // Material types.
-    float emissionStrength; // Only used by emmissive materials..
+    float emission; // Only used by emmissive materials..
     sampler2D colorTexture; // Bindless handle. 0 when there is no texture.
     float roughness; // Only used by specular materials. 0 = perfect mirror.
-    float refractiveIndex; // Only used by dielectric materials.
+    float refractive; // Only used by dielectric materials.
 };
 
 struct InstanceData{
@@ -55,12 +55,12 @@ struct InstanceData{
     uvec4 geometry;
     vec4 boundMin;
     vec4 boundMax;
-    uvec4 material; // x = material index.
+    uvec4 material; // x is the material index.
 };
 
 struct BVHNode{
     vec3 boundMin;
-    uint leftOrStart;
+    uint leftVsStart;
     vec3 boundMax;
     uint count; // 0 means inner node.
 };
@@ -194,12 +194,12 @@ bool nextCandidate(inout CandidateCursor cursor, Ray ray, float maxT, out uint t
         }
 
         if(node.count > 0u){
-            cursor.nextIndex = cursor.indexOffset + (node.leftOrStart * 3u);
+            cursor.nextIndex = cursor.indexOffset + (node.leftVsStart * 3u);
             cursor.leafEnd = cursor.nextIndex + (node.count * 3u);
         }else{
             if(cursor.stackSize + 2 <= MAX_TRAVERSAL_STACK){
-                cursor.stack[cursor.stackSize++] = node.leftOrStart + 1u;
-                cursor.stack[cursor.stackSize++] = node.leftOrStart;
+                cursor.stack[cursor.stackSize++] = node.leftVsStart + 1u;
+                cursor.stack[cursor.stackSize++] = node.leftVsStart;
             }
         }
     }
@@ -229,7 +229,75 @@ vec3 cosineSampleHemisphere(vec3 normal, inout uint seed){
     return lengthSquared > 1e-8 ? direction * inversesqrt(lengthSquared) : normal;
 }
 
-bool traceScene(vec3 origin, vec3 direction, out vec3 hitPosition, out vec3 hitNormal, out vec3 hitColor, out uint hitMaterial){
+void orthonormalBasis(vec3 n, out vec3 tangent, out vec3 bitangent){
+    float s = n.z >= 0.0 ? 1.0 : -1.0;
+    float a = -1.0 / (s + n.z);
+    float b = n.x * n.y * a;
+    tangent = vec3(1.0 + (s * n.x * n.x * a), s * b, -s * n.x);
+    bitangent = vec3(b, s + (n.y * n.y * a), -n.y);
+}
+
+float smithLambdaGGX(float cosTheta, float alphaSquared){
+    float cos2 = cosTheta * cosTheta;
+    float tan2 = max(0.0, 1.0 - cos2) / max(cos2, 1e-8);
+    return 0.5 * (-1.0 + sqrt(1.0 + (alphaSquared * tan2)));
+}
+
+vec3 sampleGGXVNDF(vec3 viewLocal, float alpha, vec2 u){
+    vec3 vh = normalize(vec3(alpha * viewLocal.x, alpha * viewLocal.y, viewLocal.z));
+
+    float lengthSquared = (vh.x * vh.x) + (vh.y * vh.y);
+    vec3 t1 = lengthSquared > 0.0 ? vec3(-vh.y, vh.x, 0.0) * inversesqrt(lengthSquared) : vec3(1.0, 0.0, 0.0);
+    vec3 t2 = cross(vh, t1);
+
+    float r = sqrt(u.x);
+    float phi = 2.0 * PI * u.y;
+    float p1 = r * cos(phi);
+    float p2 = r * sin(phi);
+    float s = 0.5 * (1.0 + vh.z);
+    p2 = ((1.0 - s) * sqrt(max(0.0, 1.0 - (p1 * p1)))) + (s * p2);
+
+    vec3 nh = (p1 * t1) + (p2 * t2) + (sqrt(max(0.0, 1.0 - (p1 * p1) - (p2 * p2))) * vh);
+    vec3 ne = vec3(alpha * nh.x, alpha * nh.y, max(1e-6, nh.z));
+    return normalize(ne);
+}
+
+bool sampleSpecularGGX(vec3 incomingDirection, vec3 normal, float roughness, vec3 f0, inout uint seed, out vec3 outDirection, out vec3 weight){
+    float alpha = max(roughness * roughness, 1e-4);
+    float alphaSquared = alpha * alpha;
+
+    vec3 tangent;
+    vec3 bitangent;
+    orthonormalBasis(normal, tangent, bitangent);
+
+    vec3 view = -incomingDirection;
+    vec3 viewLocal = vec3(dot(view, tangent), dot(view, bitangent), dot(view, normal));
+    viewLocal.z = max(viewLocal.z, 1e-4);
+    viewLocal = normalize(viewLocal);
+
+    vec2 u = vec2(randomFloat(seed), randomFloat(seed));
+    vec3 microNormal = sampleGGXVNDF(viewLocal, alpha, u);
+    vec3 lightLocal = reflect(-viewLocal, microNormal);
+
+    if(lightLocal.z <= 0.0){
+        outDirection = normal;
+        weight = vec3(0.0);
+        return false;
+    }
+
+    float viewDotMicro = clamp(dot(viewLocal, microNormal), 0.0, 1.0);
+    vec3 fresnel = f0 + ((vec3(1.0) - f0) * pow(1.0 - viewDotMicro, 5.0));
+
+    float lambdaView = smithLambdaGGX(viewLocal.z, alphaSquared);
+    float lambdaLight = smithLambdaGGX(lightLocal.z, alphaSquared);
+    float g2OverG1 = (1.0 + lambdaView) / (1.0 + lambdaView + lambdaLight);
+
+    outDirection = normalize((lightLocal.x * tangent) + (lightLocal.y * bitangent) + (lightLocal.z * normal));
+    weight = fresnel * g2OverG1;
+    return true;
+}
+
+bool traceScene(vec3 origin, vec3 direction, out vec3 hitPosition, out vec3 hitNormal, out vec3 hitColor, out uint hitMaterial, out int hitSphere){
     const float EPSILON = 0.00001;
 
     vec3 currentOrigin = origin;
@@ -239,6 +307,7 @@ bool traceScene(vec3 origin, vec3 direction, out vec3 hitPosition, out vec3 hitN
     hitNormal = vec3(0.0);
     hitColor = vec3(0.0);
     hitMaterial = 0u;
+    hitSphere = -1;
 
     {
         float minT = -1.0f;
@@ -375,6 +444,7 @@ bool traceScene(vec3 origin, vec3 direction, out vec3 hitPosition, out vec3 hitN
 
             hitNormal = normalize(hitPosition - sphere.position);
             hitMaterial = sphere.materialIndex;
+            hitSphere = sphereIndex;
             hitColor = materialColor(hitMaterial, sphereUV(hitNormal), vec2(0.0), vec2(0.0)).rgb;
         }else{
             return false;
@@ -427,6 +497,75 @@ vec3 environmentColor(vec3 direction){
     return textureLod(side, uv, 0.0).rgb;
 }
 
+float sphereConeSpan(vec3 position, GPUSphere sphere){
+    float radius = sphere.diameter * 0.5;
+    vec3 toCenter = sphere.position - position;
+    float sinSquared = (radius * radius) / max(dot(toCenter, toCenter), 1e-20);
+    if(sinSquared >= 1.0){
+        return 0.0;
+    }
+    float span = sinSquared / (1.0 + sqrt(1.0 - sinSquared));
+    return span > 1e-12 ? span : 0.0;
+}
+
+float sphereLightPdf(vec3 position, GPUSphere sphere){
+    float span = sphereConeSpan(position, sphere);
+    return span > 0.0 ? 1.0 / (2.0 * PI * span) : 0.0;
+}
+
+float powerHeuristic(float pdfA, float pdfB){
+    float a = pdfA * pdfA;
+    float b = pdfB * pdfB;
+    return a / max(a + b, 1e-30);
+}
+
+vec3 sampleDirectLight(vec3 position, vec3 normal, vec3 albedo, inout uint seed){
+    vec3 result = vec3(0.0);
+
+    for(int i = 0; i < spheres.length(); i++){
+        GPUSphere sphere = spheres[i];
+        if(materials[sphere.materialIndex].type != MATERIAL_EMISSIVE){
+            continue;
+        }
+
+        float span = sphereConeSpan(position, sphere);
+        if(span <= 0.0){
+            continue;
+        }
+
+        vec3 axis = normalize(sphere.position - position);
+        vec3 tangent;
+        vec3 bitangent;
+        orthonormalBasis(axis, tangent, bitangent);
+
+        float cosTheta = 1.0 - (randomFloat(seed) * span);
+        float sinTheta = sqrt(max(0.0, 1.0 - (cosTheta * cosTheta)));
+        float phi = 2.0 * PI * randomFloat(seed);
+        vec3 direction = normalize((tangent * (cos(phi) * sinTheta)) + (bitangent * (sin(phi) * sinTheta)) + (axis * cosTheta));
+
+        float cosSurface = dot(normal, direction);
+        if(cosSurface <= 0.0){
+            continue;
+        }
+
+        vec3 lightPosition;
+        vec3 lightNormal;
+        vec3 lightColor;
+        uint lightMaterial;
+        int lightSphere;
+        if(!traceScene(position + (normal * SURFACE_OFFSET), direction, lightPosition, lightNormal, lightColor, lightMaterial, lightSphere) || lightSphere != i){
+            continue; // Occluded.
+        }
+
+        float lightPdf = 1.0 / (2.0 * PI * span);
+        float bsdfPdf = cosSurface / PI;
+        vec3 emission = lightColor * materials[lightMaterial].emission;
+        result += (albedo / PI) * cosSurface * emission * (powerHeuristic(lightPdf, bsdfPdf) / lightPdf);
+    }
+
+    return result;
+}
+
 vec3 tracePath(inout uint seed, uint startMaterial, vec4 startColor, vec3 startPosition, vec3 startNormal){
     vec3 hitPosition = startPosition;
     vec3 hitNormal = normalize(startNormal);
@@ -437,11 +576,20 @@ vec3 tracePath(inout uint seed, uint startMaterial, vec4 startColor, vec3 startP
     vec3 radiance = vec3(0.0);
     vec3 throughput = vec3(1.0);
 
+    int hitSphere = -1;
+    bool lastBounceDiffuse = false;
+    float lastBsdfPdf = 0.0;
+    vec3 lastPosition = hitPosition;
+
     for(int bounce = 0; bounce < MAX_REFLECTIONS; bounce++){
         int materialType = materials[hitMaterial].type;
 
         if(materialType == MATERIAL_EMISSIVE){
-            radiance += throughput * hitColor * materials[hitMaterial].emissionStrength;
+            float misWeight = 1.0;
+            if(lastBounceDiffuse && hitSphere >= 0){
+                misWeight = powerHeuristic(lastBsdfPdf, sphereLightPdf(lastPosition, spheres[hitSphere]));
+            }
+            radiance += throughput * hitColor * materials[hitMaterial].emission * misWeight;
             break;
         }
 
@@ -452,8 +600,10 @@ vec3 tracePath(inout uint seed, uint startMaterial, vec4 startColor, vec3 startP
 
         vec3 outDirection;
         vec3 offsetNormal = hitNormal;
+        vec3 weight = hitColor;
+        lastBounceDiffuse = false;
         if(materialType == MATERIAL_DIALECTRIC){
-            float ior = max(materials[hitMaterial].refractiveIndex, 1e-4);
+            float ior = max(materials[hitMaterial].refractive, 1e-4);
             float eta = frontFace ? (1.0 / ior) : ior;
             float cosTheta = min(dot(-incomingDirection, hitNormal), 1.0);
             float sinTheta = sqrt(max(0.0, 1.0 - (cosTheta * cosTheta)));
@@ -470,19 +620,21 @@ vec3 tracePath(inout uint seed, uint startMaterial, vec4 startColor, vec3 startP
             }
             outDirection = normalize(outDirection);
         }else if(materialType == MATERIAL_SPECULAR){
-            vec3 mirrorDirection = reflect(incomingDirection, hitNormal);
-            outDirection = normalize(mirrorDirection + (materials[hitMaterial].roughness * randomNormal(seed)));
-            if(dot(outDirection, hitNormal) <= 0.0){
-                break; // Scattered into the surface.
+            if(!sampleSpecularGGX(incomingDirection, hitNormal, materials[hitMaterial].roughness, hitColor, seed, outDirection, weight)){
+                break; // Reflected into the surface.
             }
         }else if(materialType == MATERIAL_DIFFUSE){
+            radiance += throughput * sampleDirectLight(hitPosition, hitNormal, hitColor, seed);
             outDirection = cosineSampleHemisphere(hitNormal, seed);
+            lastBounceDiffuse = true;
+            lastBsdfPdf = max(dot(hitNormal, outDirection), 0.0) / PI;
         }else{
             outDirection = normalize(reflect(incomingDirection, hitNormal));
         }
-        throughput *= hitColor;
+        throughput *= weight;
+        lastPosition = hitPosition;
 
-        if(!traceScene(hitPosition + (offsetNormal * SURFACE_OFFSET), outDirection, hitPosition, hitNormal, hitColor, hitMaterial)){ 
+        if(!traceScene(hitPosition + (offsetNormal * SURFACE_OFFSET), outDirection, hitPosition, hitNormal, hitColor, hitMaterial, hitSphere)){ 
             radiance += throughput * environmentColor(outDirection);
             break;
         }

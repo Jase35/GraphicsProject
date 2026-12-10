@@ -24,17 +24,21 @@ namespace engine{
         static constexpr int DEFAULT_WIDTH = 1280;
         static constexpr int DEFAULT_HEIGHT = 720;
         static constexpr float MAX_FRAME_TIME = 0.5f;
-        App(std::string appName, const bool editorOpen, const bool titleDebug, const bool oneFrame);
+        static constexpr int SAVE_WIDTH = 3840;
+        static constexpr int SAVE_HEIGHT = 2160;
+        App(std::string appName, const bool editorOpen, const bool titleDebug, const bool oneFrame, const bool saveImage = false);
         int run();
         void update(float deltaTime);
         void loadScene();
 
         private:
         void runFrames();
+        bool saveRender(const std::filesystem::path& path, int width, int height);
         std::string appName;
         bool editorOpen;
         bool titleDebug;
         bool oneFrame;
+        bool saveImage;
         Scene scene;
         //entt::registry registry;
         //entt::entity firstRoot = entt::null; // First among equals (in depth).

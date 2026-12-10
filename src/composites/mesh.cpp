@@ -69,7 +69,7 @@ namespace engine{
                 : (extent.y > extent.z ? 1 : 2);
 
             if(count <= BVH_LEAF_SIZE || depth >= BVH_MAX_DEPTH || extent[axis] <= 0.0f){
-                node.leftOrStart = first;
+                node.leftVsStart = first;
                 node.count = count;
                 return false;
             }
@@ -101,7 +101,7 @@ namespace engine{
 
             const uint32_t left = static_cast<uint32_t>(nodes.size());
             nodes.resize(left + 2);
-            nodes[nodeIndex].leftOrStart = left;
+            nodes[nodeIndex].leftVsStart = left;
             nodes[nodeIndex].count = 0;
 
             buildNode(nodes, triangles, left, first, mid - first, depth + 1);
@@ -112,7 +112,7 @@ namespace engine{
             const uint32_t base = static_cast<uint32_t>(nodes.size()) - 1; // Local index 1 maps to nodes.size().
             auto rebase = [base](BVHNode node){
                 if(node.count == 0){
-                    node.leftOrStart += base;
+                    node.leftVsStart += base;
                 }
                 return node;
             };
@@ -144,7 +144,7 @@ namespace engine{
 
             const uint32_t left = static_cast<uint32_t>(nodes.size());
             nodes.resize(left + 2);
-            nodes[nodeIndex].leftOrStart = left;
+            nodes[nodeIndex].leftVsStart = left;
             nodes[nodeIndex].count = 0;
 
             const uint32_t leftCount = mid - first;
@@ -174,8 +174,6 @@ namespace engine{
     ) : vertices(vertices), indices(indices), indexCount(static_cast<GLsizei>(indices.size())) {
         recalculateBounds();
         buildBVH(); // Before ebo upload.
-
-        printf(("\nsize: " + std::to_string(indices.size() / 3) + "\n").c_str());
 
         glGenVertexArrays(1, &vao); // Before vbo.
         glGenBuffers(1, &vbo);

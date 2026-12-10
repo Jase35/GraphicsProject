@@ -8,8 +8,7 @@ int main(int argc, char** argv){
     bool editorOpen = false;
     bool titleDebug = false;
     bool oneFrame = false;
-    /*char* vertName;
-    char* fragName;*/
+    bool saveImage = false;
 
     for(int i = 1; i < argc; i++){
         char* arg = argv[i];
@@ -18,7 +17,7 @@ int main(int argc, char** argv){
             editorOpen = true;
         }
 
-        if(strcmp(arg, "tps") == 0){
+        if(strcmp(arg, "fps") == 0){
             titleDebug = true;
         }
 
@@ -26,15 +25,11 @@ int main(int argc, char** argv){
             oneFrame = true;
         }
 
-        /*if(strcmp(arg.substr(0, 5), "vert=") == 0){
-            vertName = arg.substr(5, arg.)
+        if(strcmp(arg, "save") == 0){
+            saveImage = true;
         }
-
-        if(strcmp(arg.substr(0, 5), "vert=") == 0){
-            fragName = arg.substr(5, arg.)
-        }*/
     }
 
-    App app{"Graphics Program", editorOpen, titleDebug, oneFrame};
+    App app{"Raytracer", editorOpen, titleDebug, oneFrame, saveImage};
     return app.run();
 }

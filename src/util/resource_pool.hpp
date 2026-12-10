@@ -8,90 +8,91 @@
 namespace engine{
     template<typename T>
     struct Handle{
-        static constexpr uint16_t invalidIndex = 0xFFFF;
-        uint16_t index = invalidIndex;
+        static constexpr uint16_t invalid = 0xFFFF;
+        uint16_t index = invalid;
         uint16_t generation = 0;
-        bool valid() const{ return index != invalidIndex; }
+        bool valid() const { return index != invalid; }
         bool operator==(const Handle&) const = default;
     };
 
     template<typename T>
     class ResourcePool{
         public:
-        static constexpr size_t maxSlots = Handle<T>::invalidIndex;
+        struct Spot{
+            T resource;
+            uint16_t generation;
+            bool active;
+        };
+
+        static constexpr size_t maxSpots = Handle<T>::invalid;
         
         Handle<T> add(T&& resource){
             uint16_t index;
-            if(!freeList.empty()){
-                index = freeList.back();
-                freeList.pop_back();
-                slots[index].resource = std::move(resource);
-                slots[index].alive = true;
+            if(!freeIndices.empty()){
+                index = freeIndices.back();
+                freeIndices.pop_back();
+                spots[index].resource = std::move(resource);
+                spots[index].active = true;
             }else{
-                if(slots.size() >= maxSlots){
+                if(spots.size() >= maxSpots){
                     return {};
                 }
-                index = static_cast<uint16_t>(slots.size());
-                slots.push_back({std::move(resource), 0, true});
+                index = static_cast<uint16_t>(spots.size());
+                spots.push_back({std::move(resource), 0, true});
             }
-            currentRevision++;
-            return { index, slots[index].generation };
-        }
-
-        T* get(Handle<T> h){
-            if(h.index >= slots.size()){
-                return nullptr;
-            }
-            auto& s = slots[h.index];
-            return (s.alive && s.generation == h.generation) ? &s.resource : nullptr;
+            version++;
+            return { index, spots[index].generation };
         }
 
         T* get(uint16_t index){
-            if(index >= slots.size()){
+            if(index >= spots.size()){
                 return nullptr;
             }
-            auto& s = slots[index];
-            return s.alive ? &s.resource : nullptr;
+            Spot& s = spots[index];
+            return s.active ? &s.resource : nullptr;
+        }
+
+        size_t size() const{
+            return spots.size();
+        }
+
+        T* get(Handle<T> h){
+            if(h.index >= spots.size()){
+                return nullptr;
+            }
+            Spot& s = spots[h.index];
+            return (s.active && s.generation == h.generation) ? &s.resource : nullptr;
         }
 
         Handle<T> handleAt(uint16_t index) const{
-            if(index >= slots.size() || !slots[index].alive){
+            if(index >= spots.size() || !spots[index].active){
                 return {};
             }
-            return { index, slots[index].generation };
+            return { index, spots[index].generation };
         }
 
         void remove(Handle<T> h){
             if(get(h)){
-                slots[h.index].alive = false;
-                slots[h.index].generation++;
-                freeList.push_back(h.index);
-                currentRevision++;
+                spots[h.index].active = false;
+                spots[h.index].generation++;
+                freeIndices.push_back(h.index);
+                version++;
             }
         }
 
         void clear(){
-            slots.clear();
-            freeList.clear();
-            currentRevision++;
+            spots.clear();
+            freeIndices.clear();
+            version++;
         }
 
-        size_t size() const{
-            return slots.size();
-        }
-
-        uint32_t revision() const{
-            return currentRevision;
+        uint32_t currentVersion() const{
+            return version;
         }
 
         private:
-        struct Slot{
-            T resource;
-            uint16_t generation;
-            bool alive;
-        };
-        std::vector<Slot> slots;
-        std::vector<uint16_t> freeList;
-        uint32_t currentRevision = 0;
+        std::vector<Spot> spots;
+        std::vector<uint16_t> freeIndices;
+        uint32_t version = 0;
     };
 }

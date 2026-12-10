@@ -23,7 +23,7 @@ namespace engine{
 
     struct BVHNode{
         vec3 boundMin;
-        uint leftOrStart;
+        uint leftVsStart;
         vec3 boundMax;
         uint count;
     };

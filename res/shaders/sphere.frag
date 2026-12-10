@@ -1,4 +1,4 @@
-sample in vec3 fragViewPosition;
+in vec3 fragViewPosition;
 flat in uint sphereIndex;
 
 out vec4 FragColor;

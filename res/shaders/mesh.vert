@@ -19,7 +19,7 @@ void main(){
     mat4 globalModel;
     uint instance = instanceOffset + uint(gl_InstanceID);
 
-    if(boneWeights.x + boneWeights.y + boneWeights.z + boneWeights.w > 0.001){
+    /*if(boneWeights.x + boneWeights.y + boneWeights.z + boneWeights.w > 0.001){
         globalModel = (
             boneWeights.x * bones.matrices[boneIndices.x] +
             boneWeights.y * bones.matrices[boneIndices.y] +
@@ -27,14 +27,14 @@ void main(){
             boneWeights.w * bones.matrices[boneIndices.w]
         );
         fragNormal = normalize(mat3(globalModel) * normal);
-    }else{
+    }else{*/
         globalModel = instances[instance].modelMatrix;
         fragNormal = normalize(mat3(
             instances[instance].normalMatrix[0].xyz,
             instances[instance].normalMatrix[1].xyz,
             instances[instance].normalMatrix[2].xyz
         ) * normal);
-    }
+    //}
 
     vec4 worldPosition = globalModel * vec4(position, 1.0);
 
