@@ -70,10 +70,8 @@ namespace engine{
             );
             glGenerateMipmap(GL_TEXTURE_2D);
 
-            if(getTextureHandle){
-                textureHandle = getTextureHandle(textureGLId);
-                makeTextureHandleResident(textureHandle);
-            }else{
+            textureHandle = createBindlessTextureHandle(textureGLId);
+            if(textureHandle == 0){
                 printf("Bindless textures unavailable and will be ignored.\n");
             }
         }
@@ -85,7 +83,7 @@ namespace engine{
 
     void Material::release(){
         if(textureHandle != 0){
-            makeTextureHandleNonResident(textureHandle);
+            releaseBindlessTextureHandle(textureHandle);
             textureHandle = 0;
         }
         if(textureGLId != 0){

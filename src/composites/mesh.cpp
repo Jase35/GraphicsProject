@@ -12,7 +12,7 @@ namespace engine{
             std::vector<BVHNode>& nodes,
             std::vector<TriData>& tris,
             std::atomic<uint32_t>& nextNode,
-            uint32_t nodeIdx,
+            uint32_t nodeIndex,
             uint32_t first,
             uint32_t count,
             uint32_t depth
@@ -29,8 +29,8 @@ namespace engine{
                 cMax = max(cMax, tris[i].cent);
             }
 
-            nodes[nodeIdx].boundMin = bMin;
-            nodes[nodeIdx].boundMax = bMax;
+            nodes[nodeIndex].boundMin = bMin;
+            nodes[nodeIndex].boundMax = bMax;
 
             vec3 ext = cMax - cMin;
             int axis = 0;
@@ -42,8 +42,8 @@ namespace engine{
             }
 
             if(count <= BVH_LEAF_SIZE || depth >= BVH_MAX_DEPTH || ext[axis] <= 0.0f){
-                nodes[nodeIdx].leftVsStart = first;
-                nodes[nodeIdx].count = count;
+                nodes[nodeIndex].leftVsStart = first;
+                nodes[nodeIndex].count = count;
                 return;
             }
 
@@ -57,9 +57,9 @@ namespace engine{
                 }
             );
 
-            uint32_t leftIdx = nextNode.fetch_add(2);
-            nodes[nodeIdx].leftVsStart = leftIdx;
-            nodes[nodeIdx].count = 0;
+            uint32_t leftIndex = nextNode.fetch_add(2);
+            nodes[nodeIndex].leftVsStart = leftIndex;
+            nodes[nodeIndex].count = 0;
 
             uint32_t leftCount = mid - first;
             uint32_t rightCount = first + count - mid;
@@ -70,16 +70,16 @@ namespace engine{
                     std::ref(nodes),
                     std::ref(tris),
                     std::ref(nextNode),
-                    leftIdx,
+                    leftIndex,
                     first,
                     leftCount,
                     depth + 1
                 );
-                buildBVHNode(nodes, tris, nextNode, leftIdx + 1, mid, rightCount, depth + 1);
+                buildBVHNode(nodes, tris, nextNode, leftIndex + 1, mid, rightCount, depth + 1);
                 t.join();
             }else{
-                buildBVHNode(nodes, tris, nextNode, leftIdx, first, leftCount, depth + 1);
-                buildBVHNode(nodes, tris, nextNode, leftIdx + 1, mid, rightCount, depth + 1);
+                buildBVHNode(nodes, tris, nextNode, leftIndex, first, leftCount, depth + 1);
+                buildBVHNode(nodes, tris, nextNode, leftIndex + 1, mid, rightCount, depth + 1);
             }
         }
     }

@@ -24,7 +24,6 @@ namespace engine{
         Emissive = 3
     };
 
-    // Must be called after a GL context is current.
     bool loadBindlessTexture();
 
     // Returns 0 if bindless textures are nor available.

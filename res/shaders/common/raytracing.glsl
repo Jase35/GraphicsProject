@@ -9,8 +9,9 @@
 const int MAX_REFLECTIONS = 8;
 const int SAMPLES_PER_PIXEL = 64;
 const int MAX_TRAVERSAL_STACK = 32;
-const float FLOAT_MAX = 3.402823466e+38;
-const float PI = 3.14159265358979323846;
+const float FLOAT_MAX = 1000000000.0;
+const float PI = 3.14159265;
+const float EPSILON = 0.00001;
 const float SURFACE_OFFSET = 0.0001;
 const vec3 ENVIRONMENT_COLOR = vec3(0.0);
 
@@ -114,7 +115,7 @@ uint hash(uint value){
 
 float randFloat(inout uint seed){
     seed = hash(seed);
-    return float(seed >> 8u) / 16777216.0;
+    return float(seed) / 4294967296.0;
 }
 
 vec4 materialColor(uint materialIndex, vec2 uv, vec2 uvDx, vec2 uvDy){
@@ -148,46 +149,119 @@ bool hitBox(vec3 boundMin, vec3 boundMax, vec3 rayOrigin, vec3 inverseDirection,
 }
 
 vec3 randomUnitVector(inout uint seed){
-    float z = randFloat(seed) * 2.0 - 1.0;
+    float z = (randFloat(seed) * 2.0) - 1.0;
     float angle = randFloat(seed) * 2.0 * PI;
-    float radius = sqrt(max(0.0, 1.0 - z * z));
+    float radius = sqrt(max(0.0, 1.0 - (z * z)));
     return vec3(radius * cos(angle), radius * sin(angle), z);
 }
 
-vec3 sampleDiffuse(vec3 normal, inout uint seed){
-    vec3 direction = normal + randomUnitVector(seed);
-    float lengthSquared = dot(direction, direction);
-    return lengthSquared > 0.00000001 ? direction * inversesqrt(lengthSquared) : normal;
+vec3 randomCosineDirection(inout uint seed){
+    float r1 = randFloat(seed);
+    float r2 = randFloat(seed);
+
+    float phi = 2.0 * PI * r1;
+    float x = cos(phi) * sqrt(r2);
+    float y = sin(phi) * sqrt(r2);
+    float z = sqrt(1.0 - r2);
+
+    return vec3(x, y, z);
 }
 
-bool sampleSpecular(vec3 inDirection, vec3 normal, float roughness, vec3 baseColor, inout uint seed, out vec3 outDirection, out vec3 weight){
-    vec3 reflected = reflect(inDirection, normal);
-    vec3 direction = reflected + roughness * randomUnitVector(seed);
-    float lengthSquared = dot(direction, direction);
-    if(lengthSquared <= 0.00000001){
-        outDirection = normal;
-        weight = vec3(0.0);
-        return false;
-    }
+vec3 randomToSphere(float radius, float distSquared, inout uint seed){
+    float r1 = randFloat(seed);
+    float r2 = randFloat(seed);
+    float z = 1.0 + r2 * (sqrt(1.0 - (radius * radius) / distSquared) - 1.0);
 
-    outDirection = normalize(direction);
-    if(dot(outDirection, normal) <= 0.0){
-        weight = vec3(0.0);
-        return false;
-    }
+    float phi = 2.0 * PI * r1;
+    float x = cos(phi) * sqrt(1.0 - z * z);
+    float y = sin(phi) * sqrt(1.0 - z * z);
 
-    weight = baseColor;
-    return true;
+    return vec3(x, y, z);
 }
 
-bool traceScene(vec3 rayOrigin, vec3 rayDirection, out vec3 hitPosition, out vec3 hitNormal, out vec3 hitColor, out uint hitMaterial, out int hitSphere){
-    const float EPSILON = 0.00001;
+// Orthonormal basis.
+struct ONB{
+    vec3 u;
+    vec3 v;
+    vec3 w;
+};
 
+ONB buildONB(vec3 n){
+    ONB uvw;
+    uvw.w = normalize(n);
+    vec3 a = (abs(uvw.w.x) > 0.9) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    uvw.v = normalize(cross(uvw.w, a));
+    uvw.u = cross(uvw.w, uvw.v);
+    return uvw;
+}
+
+vec3 localONB(ONB uvw, vec3 a){
+    return (a.x * uvw.u) + (a.y * uvw.v) + (a.z * uvw.w);
+}
+
+float cosinePdf(vec3 normal, vec3 direction){
+    float cosine = dot(direction, normal);
+    if(cosine <= 0.0){
+        return 0.0;
+    }
+    return cosine / PI;
+}
+
+vec3 sampleCosine(vec3 normal, inout uint seed){
+    ONB uvw = buildONB(normal);
+    return localONB(uvw, randomCosineDirection(seed));
+}
+
+float spherePdf(GPUSphere sphere, vec3 origin, vec3 direction){
+    float radius = sphere.diameter * 0.5;
+    vec3 toCenter = sphere.position - origin;
+    float distSquared = dot(toCenter, toCenter);
+    if(distSquared <= radius * radius){
+        return 0.0;
+    }
+
+    float tc = dot(toCenter, direction);
+    float d2 = distSquared - tc * tc;
+    if(d2 > radius * radius){
+        return 0.0;
+    }
+    float thc = sqrt(radius * radius - d2);
+    float t = tc - thc;
+    if(t < EPSILON){
+        t = tc + thc;
+        if(t < EPSILON){
+            return 0.0;
+        }
+    }
+
+    float cosThetaMax = sqrt(1.0 - (radius * radius) / distSquared);
+    float solidAngle = 2.0 * PI * (1.0 - cosThetaMax);
+    return 1.0 / solidAngle;
+}
+
+vec3 sampleSphere(GPUSphere sphere, vec3 origin, inout uint seed){
+    vec3 direction = sphere.position - origin;
+    float distSquared = dot(direction, direction);
+    float radius = sphere.diameter * 0.5;
+    if(distSquared <= radius * radius){
+        return randomUnitVector(seed);
+    }
+    ONB uvw = buildONB(direction);
+    return localONB(uvw, randomToSphere(radius, distSquared, seed));
+}
+
+float reflectance(float cosine, float refractionIndex){
+    // Schlick's approximation.
+    float r0 = (1.0 - refractionIndex) / (1.0 + refractionIndex);
+    r0 = r0 * r0;
+    return r0 + (1.0 - r0) * pow(1.0 - cosine, 5.0);
+}
+
+bool traceScene(vec3 rayOrigin, vec3 rayDirection, out vec3 hitPosition, out vec3 hitNormal, out vec3 hitColor, out uint hitMaterial){
     hitPosition = vec3(0.0);
     hitNormal = vec3(0.0);
     hitColor = vec3(0.0);
     hitMaterial = 0u;
-    hitSphere = -1;
 
     float tMin = -1.0;
     int sphereIndex = -1;
@@ -268,31 +342,26 @@ bool traceScene(vec3 rayOrigin, vec3 rayDirection, out vec3 hitPosition, out vec
                         tMin = t;
                         instanceIndex = int(i);
 
+                        float w = 1.0 - u - v;
+                        vec3 n0 = vertices[vertexOffset + indices[index]].normal.xyz;
+                        vec3 n1 = vertices[vertexOffset + indices[index + 1u]].normal.xyz;
+                        vec3 n2 = vertices[vertexOffset + indices[index + 2u]].normal.xyz;
+                        vec3 localNormal = (n0 * w) + (n1 * u) + (n2 * v);
+                        if(length(localNormal) < 0.0001){
+                            localNormal = cross(edge1, edge2);
+                        }
+
                         mat3 normalMatrix = mat3(
                             instance.normalMatrix[0].xyz,
                             instance.normalMatrix[1].xyz,
                             instance.normalMatrix[2].xyz
                         );
-                        vec3 geometricNormal = normalize(normalMatrix * cross(edge1, edge2));
-
-                        vec3 n0 = vertices[vertexOffset + indices[index]].normal.xyz;
-                        vec3 n1 = vertices[vertexOffset + indices[index + 1u]].normal.xyz;
-                        vec3 n2 = vertices[vertexOffset + indices[index + 2u]].normal.xyz;
-                        vec3 smoothNormal = normalMatrix * (n0 * (1.0 - u - v) + n1 * u + n2 * v);
-
-                        vec3 finalNormal = geometricNormal;
-                        if(dot(smoothNormal, smoothNormal) > 0.0000001){
-                            finalNormal = normalize(smoothNormal);
-                            if(dot(finalNormal, geometricNormal) < 0.0){
-                                finalNormal = -finalNormal;
-                            }
-                        }
-                        triangleNormal = finalNormal;
+                        triangleNormal = normalize(normalMatrix * localNormal);
 
                         vec2 uv0 = vec2(vertices[vertexOffset + indices[index]].position.w, vertices[vertexOffset + indices[index]].normal.w);
                         vec2 uv1 = vec2(vertices[vertexOffset + indices[index + 1u]].position.w, vertices[vertexOffset + indices[index + 1u]].normal.w);
                         vec2 uv2 = vec2(vertices[vertexOffset + indices[index + 2u]].position.w, vertices[vertexOffset + indices[index + 2u]].normal.w);
-                        triangleUV = uv0 * (1.0 - u - v) + uv1 * u + uv2 * v;
+                        triangleUV = (uv0 * w) + (uv1 * u) + (uv2 * v);
                     }
                 }
             }else if(stackPointer + 2 <= MAX_TRAVERSAL_STACK){
@@ -303,16 +372,16 @@ bool traceScene(vec3 rayOrigin, vec3 rayDirection, out vec3 hitPosition, out vec
     }
 
     // Check spheres.
-    for(int i = 0; i < spheres.length(); i++){
+    for(int i = 0; i < sphereCount; i++){
         GPUSphere sphere = spheres[i];
         float radius = sphere.diameter * 0.5;
         vec3 toCenter = sphere.position - rayOrigin;
         float tc = dot(toCenter, rayDirection);
-        float distanceSquared = dot(toCenter, toCenter) - tc * tc;
-        if(distanceSquared > radius * radius){
+        float distSquared = dot(toCenter, toCenter) - tc * tc;
+        if(distSquared > radius * radius){
             continue;
         }
-        float thc = sqrt(radius * radius - distanceSquared);
+        float thc = sqrt(radius * radius - distSquared);
         float t = tc - thc;
         if(t < EPSILON){
             // Inside the sphere.
@@ -339,7 +408,6 @@ bool traceScene(vec3 rayOrigin, vec3 rayDirection, out vec3 hitPosition, out vec
         GPUSphere sphere = spheres[sphereIndex];
         hitNormal = normalize(hitPosition - sphere.position);
         hitMaterial = sphere.materialIndex;
-        hitSphere = sphereIndex;
         hitColor = materialColor(hitMaterial, sphereUV(hitNormal), vec2(0.0), vec2(0.0)).rgb;
         return true;
     }
@@ -358,7 +426,7 @@ vec3 environmentColor(vec3 direction){
     sampler2D side;
     vec2 uv;
     if(a.x >= a.y && a.x >= a.z){
-        // X.
+        // X
         side = (direction.x >= 0.0) ? cm.xPos : cm.xNeg;
         uv = (
             (direction.x >= 0.0) ? 
@@ -374,7 +442,7 @@ vec3 environmentColor(vec3 direction){
             vec2(direction.x, -direction.z)
         ) / a.y;
     }else{
-        // Z.
+        // Z
         side = (direction.z >= 0.0) ? cm.zPos : cm.zNeg;
         uv = (
             (direction.z >= 0.0) ? 
@@ -387,50 +455,49 @@ vec3 environmentColor(vec3 direction){
     return textureLod(side, uv, 0.0).rgb;
 }
 
-vec3 sampleDirectLight(vec3 position, vec3 normal, vec3 albedo, inout uint seed){
-    vec3 result = vec3(0.0);
-
-    for(int i = 0; i < spheres.length(); i++){
-        GPUSphere sphere = spheres[i];
-        if(materials[sphere.materialIndex].type != MATERIAL_EMISSIVE){
-            continue;
+int countLights(){
+    int count = 0;
+    for(int i = 0; i < sphereCount; i++){
+        if(materials[spheres[i].materialIndex].type == MATERIAL_EMISSIVE){
+            count++;
         }
-
-        float radius = sphere.diameter * 0.5;
-        vec3 lightOffset = randomUnitVector(seed);
-        if(dot(lightOffset, position - sphere.position) < 0.0){
-            lightOffset = -lightOffset;
-        }
-
-        vec3 target = sphere.position + lightOffset * radius;
-        vec3 toLight = target - position;
-        float distSquared = dot(toLight, toLight);
-        if(distSquared <= 0.000001){
-            continue;
-        }
-
-        vec3 direction = normalize(toLight);
-        float cosSurface = dot(normal, direction);
-        float cosLight = dot(lightOffset, -direction);
-        if(cosSurface <= 0.0 || cosLight <= 0.0){
-            continue;
-        }
-
-        vec3 lightPosition, lightNormal, lightColor;
-        uint lightMaterial;
-        int lightSphere;
-        if(!traceScene(position + normal * SURFACE_OFFSET, direction, lightPosition, lightNormal, lightColor, lightMaterial, lightSphere) || lightSphere != i){
-            continue; // Blocked.
-        }
-
-        vec3 emission = lightColor * materials[lightMaterial].emission;
-        result += albedo * emission * ((2.0 * radius * radius * cosSurface * cosLight) / distSquared);
     }
-
-    return result;
+    return count;
 }
 
-vec3 tracePath(inout uint seed, uint startMaterial, vec4 startColor, vec3 startPosition, vec3 startNormal){
+float lightsPdf(vec3 origin, vec3 direction, int lightCount){
+    float weight = 1.0 / float(lightCount);
+    float sum = 0.0;
+
+    for(int i = 0; i < sphereCount; i++){
+        if(materials[spheres[i].materialIndex].type == MATERIAL_EMISSIVE){
+            sum += weight * spherePdf(spheres[i], origin, direction);
+        }
+    }
+
+    return sum;
+}
+
+vec3 sampleLights(vec3 origin, int lightCount, inout uint seed){
+    int target = int(randFloat(seed) * float(lightCount));
+    if(target >= lightCount){
+        target = lightCount - 1;
+    }
+
+    int index = 0;
+    for(int i = 0; i < sphereCount; i++){
+        if(materials[spheres[i].materialIndex].type == MATERIAL_EMISSIVE){
+            if(index == target){
+                return sampleSphere(spheres[i], origin, seed);
+            }
+            index++;
+        }
+    }
+
+    return vec3(0.0, 1.0, 0.0);
+}
+
+vec3 tracePath(inout uint seed, int lightCount, uint startMaterial, vec4 startColor, vec3 startPosition, vec3 startNormal){
     vec3 position = startPosition;
     vec3 normal = normalize(startNormal);
     vec3 color = startColor.rgb;
@@ -440,16 +507,11 @@ vec3 tracePath(inout uint seed, uint startMaterial, vec4 startColor, vec3 startP
     vec3 radiance = vec3(0.0);
     vec3 throughput = vec3(1.0);
 
-    int hitSphere = -1;
-    bool previousDiffuse = false;
-
     for(int bounce = 0; bounce < MAX_REFLECTIONS; bounce++){
         int materialType = materials[materialIndex].type;
 
         if(materialType == MATERIAL_EMISSIVE){
-            if(!previousDiffuse || hitSphere < 0){
-                radiance += throughput * color * materials[materialIndex].emission;
-            }
+            radiance += throughput * color * materials[materialIndex].emission;
             break;
         }
 
@@ -461,19 +523,14 @@ vec3 tracePath(inout uint seed, uint startMaterial, vec4 startColor, vec3 startP
         vec3 outDirection;
         vec3 offsetNormal = normal;
         vec3 weight = color;
-        previousDiffuse = false;
 
         if(materialType == MATERIAL_DIELECTRIC){
             float refractiveIndex = materials[materialIndex].refractive;
             float eta = frontFace ? (1.0 / refractiveIndex) : refractiveIndex;
             float cosTheta = min(dot(-inDirection, normal), 1.0);
-            float sinTheta = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
+            float sinTheta = sqrt(max(0.0, 1.0 - (cosTheta * cosTheta)));
 
-            float r0 = (1.0 - eta) / (1.0 + eta);
-            r0 = r0 * r0;
-            float reflectance = r0 + (1.0 - r0) * pow(1.0 - cosTheta, 5.0);
-
-            if(eta * sinTheta > 1.0 || randFloat(seed) < reflectance){
+            if((eta * sinTheta) > 1.0 || randFloat(seed) < reflectance(cosTheta, eta)){
                 outDirection = reflect(inDirection, normal);
             }else{
                 outDirection = refract(inDirection, normal, eta);
@@ -481,20 +538,47 @@ vec3 tracePath(inout uint seed, uint startMaterial, vec4 startColor, vec3 startP
             }
             outDirection = normalize(outDirection);
         }else if(materialType == MATERIAL_SPECULAR){
-            if(!sampleSpecular(inDirection, normal, materials[materialIndex].roughness, color, seed, outDirection, weight)){
+            vec3 reflected = reflect(inDirection, normal);
+            vec3 scattered = reflected + (materials[materialIndex].roughness * randomUnitVector(seed));
+            if(dot(scattered, normal) <= 0.0){
                 break;
             }
+            outDirection = normalize(scattered);
         }else if(materialType == MATERIAL_DIFFUSE){
-            radiance += throughput * sampleDirectLight(position, normal, color, seed);
-            outDirection = sampleDiffuse(normal, seed);
-            previousDiffuse = true;
+            vec3 scatterOrigin = position + (normal * SURFACE_OFFSET);
+            if(lightCount > 0){
+                if(randFloat(seed) < 0.5){
+                    outDirection = sampleLights(scatterOrigin, lightCount, seed);
+                }else{
+                    outDirection = sampleCosine(normal, seed);
+                }
+                outDirection = normalize(outDirection);
+
+                float cosTheta = dot(normal, outDirection);
+                if(cosTheta <= 0.0){
+                    break;
+                }
+
+                float scatteringPdf = cosTheta / PI;
+                float pdfValue = (0.5 * lightsPdf(scatterOrigin, outDirection, lightCount)) + (0.5 * cosinePdf(normal, outDirection));
+                if(pdfValue <= 0.0){
+                    break;
+                }
+
+                weight = color * (scatteringPdf / pdfValue);
+            }else{
+                outDirection = normalize(sampleCosine(normal, seed));
+                if(dot(normal, outDirection) <= 0.0){
+                    break;
+                }
+            }
         }else{
             outDirection = normalize(reflect(inDirection, normal));
         }
 
         throughput *= weight;
 
-        if(!traceScene(position + offsetNormal * SURFACE_OFFSET, outDirection, position, normal, color, materialIndex, hitSphere)){
+        if(!traceScene(position + (offsetNormal * SURFACE_OFFSET), outDirection, position, normal, color, materialIndex)){
             radiance += throughput * environmentColor(outDirection);
             break;
         }
@@ -511,10 +595,11 @@ vec3 toneMap(vec3 color){
 
 vec4 castRay(vec2 coord, uint startMaterial, vec4 startColor, vec3 startPosition, vec3 startNormal){
     uint seed = hash(floatBitsToUint(coord.x) ^ hash(floatBitsToUint(coord.y) ^ hash(frameIndex)));
+    int lightCount = countLights();
 
     vec3 radiance = vec3(0.0);
     for(int i = 0; i < SAMPLES_PER_PIXEL; i++){
-        radiance += tracePath(seed, startMaterial, startColor, startPosition, startNormal);
+        radiance += tracePath(seed, lightCount, startMaterial, startColor, startPosition, startNormal);
     }
 
     return vec4(toneMap(radiance / float(SAMPLES_PER_PIXEL)), startColor.a);
