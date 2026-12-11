@@ -11,7 +11,7 @@
 #include <limits>
 #include <string>
 #include <thread>
-#include <atomic>
+#include <mutex>
 
 #include "composites/vertex.hpp"
 
@@ -20,6 +20,7 @@ using namespace glm;
 namespace engine{
     inline constexpr uint32_t BVH_LEAF_SIZE = 4;
     inline constexpr uint32_t BVH_MAX_DEPTH = 24;
+    inline constexpr uint32_t BVH_THREAD_DEPTH = 2;
 
     struct BVHNode{
         vec3 boundMin;

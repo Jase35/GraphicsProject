@@ -364,7 +364,7 @@ bool traceScene(vec3 rayOrigin, vec3 rayDirection, out vec3 hitPosition, out vec
                         triangleUV = (uv0 * w) + (uv1 * u) + (uv2 * v);
                     }
                 }
-            }else if(stackPointer + 2 <= MAX_TRAVERSAL_STACK){
+            }else{
                 stack[stackPointer++] = node.leftVsStart + 1u;
                 stack[stackPointer++] = node.leftVsStart;
             }

@@ -11,7 +11,8 @@ namespace engine{
         void buildBVHNode(
             std::vector<BVHNode>& nodes,
             std::vector<TriData>& tris,
-            std::atomic<uint32_t>& nextNode,
+            uint32_t& nextNode,
+            std::mutex& nodeMutex,
             uint32_t nodeIndex,
             uint32_t first,
             uint32_t count,
@@ -19,67 +20,60 @@ namespace engine{
         ){
             vec3 bMin(std::numeric_limits<float>::max());
             vec3 bMax(std::numeric_limits<float>::lowest());
-            vec3 cMin(std::numeric_limits<float>::max());
-            vec3 cMax(std::numeric_limits<float>::lowest());
 
             for(uint32_t i = first; i < first + count; i++){
                 bMin = min(bMin, tris[i].boundMin);
                 bMax = max(bMax, tris[i].boundMax);
-                cMin = min(cMin, tris[i].cent);
-                cMax = max(cMax, tris[i].cent);
             }
 
             nodes[nodeIndex].boundMin = bMin;
             nodes[nodeIndex].boundMax = bMax;
 
-            vec3 ext = cMax - cMin;
-            int axis = 0;
-            if(ext.y >= ext.x){
-                axis = 1;
-            }
-            if(ext.z >= ext[axis]){
-                axis = 2;
-            }
-
-            if(count <= BVH_LEAF_SIZE || depth >= BVH_MAX_DEPTH || ext[axis] <= 0.0f){
+            if(count <= BVH_LEAF_SIZE || depth >= BVH_MAX_DEPTH){
                 nodes[nodeIndex].leftVsStart = first;
                 nodes[nodeIndex].count = count;
                 return;
             }
 
-            uint32_t mid = first + (count / 2);
-            std::nth_element(
+            vec3 ext = bMax - bMin;
+            int axis = 0;
+            if(ext.y > ext.x){
+                axis = 1;
+            }
+            if(ext.z > ext[axis]){
+                axis = 2;
+            }
+
+            std::sort(
                 tris.begin() + first,
-                tris.begin() + mid,
                 tris.begin() + first + count,
                 [axis](const TriData& a, const TriData& b){
                     return a.cent[axis] < b.cent[axis];
                 }
             );
 
-            uint32_t leftIndex = nextNode.fetch_add(2);
+            uint32_t mid = first + (count / 2);
+
+            nodeMutex.lock();
+            uint32_t leftIndex = nextNode;
+            nextNode += 2;
+            nodeMutex.unlock();
+
             nodes[nodeIndex].leftVsStart = leftIndex;
             nodes[nodeIndex].count = 0;
 
             uint32_t leftCount = mid - first;
             uint32_t rightCount = first + count - mid;
 
-            if(depth < 2 && count >= 4096){
-                std::thread t(
-                    buildBVHNode,
-                    std::ref(nodes),
-                    std::ref(tris),
-                    std::ref(nextNode),
-                    leftIndex,
-                    first,
-                    leftCount,
-                    depth + 1
-                );
-                buildBVHNode(nodes, tris, nextNode, leftIndex + 1, mid, rightCount, depth + 1);
-                t.join();
+            if(depth < BVH_THREAD_DEPTH){
+                std::thread leftThread([&](){
+                    buildBVHNode(nodes, tris, nextNode, nodeMutex, leftIndex, first, leftCount, depth + 1);
+                });
+                buildBVHNode(nodes, tris, nextNode, nodeMutex, leftIndex + 1, mid, rightCount, depth + 1);
+                leftThread.join();
             }else{
-                buildBVHNode(nodes, tris, nextNode, leftIndex, first, leftCount, depth + 1);
-                buildBVHNode(nodes, tris, nextNode, leftIndex + 1, mid, rightCount, depth + 1);
+                buildBVHNode(nodes, tris, nextNode, nodeMutex, leftIndex, first, leftCount, depth + 1);
+                buildBVHNode(nodes, tris, nextNode, nodeMutex, leftIndex + 1, mid, rightCount, depth + 1);
             }
         }
     }
@@ -221,9 +215,10 @@ namespace engine{
         }
 
         nodes.resize(2 * triCount);
-        std::atomic<uint32_t> nextNode(1);
-        buildBVHNode(nodes, tris, nextNode, 0, 0, triCount, 0);
-        nodes.resize(nextNode.load());
+        uint32_t nextNode = 1;
+        std::mutex nodeMutex;
+        buildBVHNode(nodes, tris, nextNode, nodeMutex, 0, 0, triCount, 0);
+        nodes.resize(nextNode);
 
         for(uint32_t i = 0; i < triCount; i++){
             indices[i * 3] = tris[i].i0;

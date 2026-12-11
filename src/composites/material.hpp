@@ -25,8 +25,6 @@ namespace engine{
     };
 
     bool loadBindlessTexture();
-
-    // Returns 0 if bindless textures are nor available.
     GLuint64 createBindlessTextureHandle(GLuint texture);
     void releaseBindlessTextureHandle(GLuint64 handle);
 
@@ -50,8 +48,5 @@ namespace engine{
 
         GLuint textureGLId = 0;
         GLuint64 textureHandle = 0;
-
-        private:
-        void release();
     };
 }

@@ -24,7 +24,7 @@ namespace asset_loading{
         auto dataExpected = fastgltf::GltfDataBuffer::FromPath(path);
 
         if(dataExpected.error() != fastgltf::Error::None){
-            std::cerr << "Failed to read file: " << path << "\n";
+            printf("Failed to read file: %s\n", path.string().c_str());
             return {};
         }
 
@@ -34,7 +34,7 @@ namespace asset_loading{
         );
 
         if(!assetExpected){
-            std::cerr << "Failed to parse glTF: " << path << "\n";
+            printf("Failed to parse glTF: %s\n", path.string().c_str());
             return {};
         }
 
@@ -364,7 +364,7 @@ namespace asset_loading{
         std::vector<uint32_t> emptyIndices;
 
         if(dataExpected.error() != fastgltf::Error::None){
-            std::cerr << "Failed to read file: " << path << "\n";
+            printf("Failed to read file: %s\n", path.string().c_str());
             return Mesh(emptyVertices, emptyIndices);
         }
 
@@ -374,7 +374,7 @@ namespace asset_loading{
         );
 
         if(!assetExpected){
-            std::cerr << "Failed to parse glTF: " << path << "\n";
+            printf("Failed to parse glTF: %s\n", path.string().c_str());
             return Mesh(emptyVertices, emptyIndices);
         }
 

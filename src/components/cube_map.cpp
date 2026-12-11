@@ -1,14 +1,22 @@
 #include "cube_map.hpp"
 
 namespace engine{
-    namespace{
-        void createFaceTexture(const Image& image, GLuint& textureGLId, GLuint64& textureHandle){
-            if(!image.data){
-                return;
+    CubeMap::CubeMap(
+        Image px,
+        Image nx,
+        Image py,
+        Image ny,
+        Image pz,
+        Image nz
+    ) : xPos(px), xNeg(nx), yPos(py), yNeg(ny), zPos(pz), zNeg(nz) {
+        Image faces[6] = { xPos, xNeg, yPos, yNeg, zPos, zNeg };
+        for(int i = 0; i < 6; i++){
+            if(!faces[i].data){
+                continue;
             }
 
-            glGenTextures(1, &textureGLId);
-            glBindTexture(GL_TEXTURE_2D, textureGLId);
+            glGenTextures(1, &textureGLIds[i]);
+            glBindTexture(GL_TEXTURE_2D, textureGLIds[i]);
 
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
@@ -19,50 +27,23 @@ namespace engine{
                 GL_TEXTURE_2D,
                 0,
                 GL_RGBA,
-                image.width,
-                image.height,
+                faces[i].width,
+                faces[i].height,
                 0,
                 GL_RGBA,
                 GL_UNSIGNED_BYTE,
-                image.data
+                faces[i].data
             );
             glGenerateMipmap(GL_TEXTURE_2D);
 
-            textureHandle = createBindlessTextureHandle(textureGLId);
-            if(textureHandle == 0){
-                printf("Bindless textures unavailable, skipping cube map face.\n");
-            }
-        }
-    }
-
-    CubeMap::CubeMap(
-        Image px,
-        Image nx,
-        Image py,
-        Image ny,
-        Image pz,
-        Image nz
-    ) : xPos(px), xNeg(nx), yPos(py), yNeg(ny), zPos(pz), zNeg(nz) {
-        const Image* images[6] = { &xPos, &xNeg, &yPos, &yNeg, &zPos, &zNeg };
-        for(size_t i = 0; i < 6; i++){
-            createFaceTexture(*images[i], textureGLIds[i], textureHandles[i]);
+            textureHandles[i] = createBindlessTextureHandle(textureGLIds[i]);
         }
     }
 
     CubeMap::~CubeMap(){
-        release();
-    }
-
-    void CubeMap::release(){
-        for(size_t i = 0; i < 6; i++){
-            if(textureHandles[i] != 0){
-                releaseBindlessTextureHandle(textureHandles[i]);
-                textureHandles[i] = 0;
-            }
-            if(textureGLIds[i] != 0){
-                glDeleteTextures(1, &textureGLIds[i]);
-                textureGLIds[i] = 0;
-            }
+        for(int i = 0; i < 6; i++){
+            releaseBindlessTextureHandle(textureHandles[i]);
+            glDeleteTextures(1, &textureGLIds[i]);
         }
     }
 
@@ -76,14 +57,24 @@ namespace engine{
         textureGLIds(other.textureGLIds),
         textureHandles(other.textureHandles)
     {
-        other.textureGLIds.fill(0);
-        other.textureHandles.fill(0);
-        other.xPos = other.xNeg = other.yPos = other.yNeg = other.zPos = other.zNeg = {};
+        for(int i = 0; i < 6; i++){
+            other.textureGLIds[i] = 0;
+            other.textureHandles[i] = 0;
+        }
+        other.xPos = {};
+        other.xNeg = {};
+        other.yPos = {};
+        other.yNeg = {};
+        other.zPos = {};
+        other.zNeg = {};
     }
 
     CubeMap& CubeMap::operator=(CubeMap&& other) noexcept{
         if(this != &other){
-            release();
+            for(int i = 0; i < 6; i++){
+                releaseBindlessTextureHandle(textureHandles[i]);
+                glDeleteTextures(1, &textureGLIds[i]);
+            }
 
             xPos = other.xPos;
             xNeg = other.xNeg;
@@ -94,9 +85,16 @@ namespace engine{
             textureGLIds = other.textureGLIds;
             textureHandles = other.textureHandles;
 
-            other.textureGLIds.fill(0);
-            other.textureHandles.fill(0);
-            other.xPos = other.xNeg = other.yPos = other.yNeg = other.zPos = other.zNeg = {};
+            for(int i = 0; i < 6; i++){
+                other.textureGLIds[i] = 0;
+                other.textureHandles[i] = 0;
+            }
+            other.xPos = {};
+            other.xNeg = {};
+            other.yPos = {};
+            other.yNeg = {};
+            other.zPos = {};
+            other.zNeg = {};
         }
         return *this;
     }

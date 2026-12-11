@@ -21,24 +21,11 @@ namespace engine{
         GLuint cubeMapsSSBO = 0;
         GLuint spheresVAO = 0;
         std::unique_ptr<Shader> skyboxShader;
-        size_t instanceCapacity = 0;
-        size_t sphereCapacity = 0;
-        size_t materialCapacity = 0;
-        size_t cubeMapCapacity = 0;
         uint32_t frameIndex = 0;
         std::vector<InstanceData> instancesData;
         std::vector<GPUSphere> spheresData;
         std::vector<GPUMaterial> materialsData;
         std::vector<GPUCubeMap> cubeMapsData;
-
-        struct SphereBatch{
-            uint16_t materialId = 0;
-            uint32_t first = 0;
-            uint32_t count = 0;
-        };
-
-        std::vector<std::pair<uint16_t, GPUSphere>> sphereEntries;
-        std::vector<SphereBatch> sphereBatches;
 
         struct GeometryRange{
             uint32_t vertexOffset = 0;
@@ -50,26 +37,24 @@ namespace engine{
         };
 
         std::vector<GeometryRange> meshRanges;
-        uint32_t uploadedGeometryRevision = 0xFFFFFFFF;
+        uint32_t uploadedGeometryVersion = 0xFFFFFFFF;
 
-        std::vector<uint64_t> sortedKeys, sortedKeysSwap;
-        std::vector<uint32_t> sortedIndices, sortedIndicesSwap;
-
-        constexpr uint32_t PASS_COUNT = 8;
+        std::vector<uint64_t> sortedKeys;
+        std::vector<uint32_t> sortedIndices;
         
         template<typename T>
-        void uploadStaticStorage(GLuint buffer, const std::vector<T>& data){
+        void uploadSSBO(GLuint buffer, const std::vector<T>& data, GLenum usage){
             glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffer);
             glBufferData(
                 GL_SHADER_STORAGE_BUFFER,
-                std::max<size_t>(data.size(), 1) * sizeof(T),
-                data.empty() ? NULL : data.data(),
-                GL_STATIC_DRAW
+                data.size() * sizeof(T),
+                data.data(),
+                usage
             );
         }
         
         void uploadGeometry(Resources& resources){
-            const size_t meshCount = resources.meshes.size();
+            size_t meshCount = resources.meshes.size();
             meshRanges.assign(meshCount, {});
 
             std::vector<GPUVertex> vertices;
@@ -90,7 +75,7 @@ namespace engine{
                 range.boundMin = mesh->boundMin;
                 range.boundMax = mesh->boundMax;
 
-                vertices.reserve(vertices.size() + mesh->vertices.size());
+                // Pack UVs into w components.
                 for(const Vertex& vertex : mesh->vertices){
                     vertices.push_back({
                         vec4(vertex.position, vertex.textureUV.x),
@@ -102,18 +87,19 @@ namespace engine{
                 BVHNodes.insert(BVHNodes.end(), mesh->nodes.begin(), mesh->nodes.end());
             }
 
-            uploadStaticStorage(verticesSSBO, vertices);
-            uploadStaticStorage(indicesSSBO, indices);
-            uploadStaticStorage(BVHNodesSSBO, BVHNodes);
+            uploadSSBO(verticesSSBO, vertices, GL_STATIC_DRAW);
+            uploadSSBO(indicesSSBO, indices, GL_STATIC_DRAW);
+            uploadSSBO(BVHNodesSSBO, BVHNodes, GL_STATIC_DRAW);
         }
 
         void uploadMaterials(Resources& resources){
-            const size_t materialCount = resources.materials.size();
-            materialsData.assign(materialCount, GPUMaterial{vec4(1.0f), 0, 1.0f, 0, 0.0f, 1.5f, {}});
+            size_t materialCount = resources.materials.size();
+            materialsData.resize(materialCount);
 
             for(size_t i = 0; i < materialCount; i++){
-                const Material* material = resources.materials.get(static_cast<uint16_t>(i));
+                Material* material = resources.materials.get(static_cast<uint16_t>(i));
                 if(material == nullptr){
+                    materialsData[i] = {vec4(1.0f), 0, 1.0f, 0, 0.0f, 1.5f, {}};
                     continue;
                 }
 
@@ -126,24 +112,7 @@ namespace engine{
                 gpuMaterial.refractive = material->refractive;
             }
 
-            glBindBuffer(GL_SHADER_STORAGE_BUFFER, materialsSSBO);
-            if(materialsData.size() > materialCapacity || materialCapacity == 0){
-                materialCapacity = std::max<size_t>(materialsData.size(), 1);
-                glBufferData(
-                    GL_SHADER_STORAGE_BUFFER,
-                    materialCapacity * sizeof(GPUMaterial),
-                    NULL,
-                    GL_DYNAMIC_DRAW
-                );
-            }
-            if(!materialsData.empty()){
-                glBufferSubData(
-                    GL_SHADER_STORAGE_BUFFER,
-                    0,
-                    materialsData.size() * sizeof(GPUMaterial),
-                    materialsData.data()
-                );
-            }
+            uploadSSBO(materialsSSBO, materialsData, GL_DYNAMIC_DRAW);
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 7, materialsSSBO);
         }
 
@@ -165,107 +134,74 @@ namespace engine{
                 });
             }
 
-            glBindBuffer(GL_SHADER_STORAGE_BUFFER, cubeMapsSSBO);
-            if(cubeMapsData.size() > cubeMapCapacity || cubeMapCapacity == 0){
-                cubeMapCapacity = std::max<size_t>(cubeMapsData.size(), 1);
-                glBufferData(
-                    GL_SHADER_STORAGE_BUFFER,
-                    cubeMapCapacity * sizeof(GPUCubeMap),
-                    NULL,
-                    GL_DYNAMIC_DRAW
-                );
-            }
-            if(!cubeMapsData.empty()){
-                glBufferSubData(
-                    GL_SHADER_STORAGE_BUFFER,
-                    0,
-                    cubeMapsData.size() * sizeof(GPUCubeMap),
-                    cubeMapsData.data()
-                );
-            }
+            uploadSSBO(cubeMapsSSBO, cubeMapsData, GL_DYNAMIC_DRAW);
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 8, cubeMapsSSBO);
         }
 
         void uploadSpheres(Scene& scene){
             spheresData.clear();
-            sphereEntries.clear();
-            sphereBatches.clear();
 
             for(auto [entity, sphereRenderer, gameObject] : scene.registry.view<SphereRenderer, GameObject>().each()){
                 if(!gameObject.active){
                     continue;
                 }
 
-                const Material* material = scene.resources.materials.get(sphereRenderer.material);
-                if(material == nullptr){
+                if(scene.resources.materials.get(sphereRenderer.material) == nullptr){
                     continue;
                 }
 
                 const mat4& transform = gameObject.globalTransform;
-                const float radius = std::max({
-                    length(vec3(transform[0])),
-                    length(vec3(transform[1])),
-                    length(vec3(transform[2]))
-                });
+                float sx = length(vec3(transform[0]));
+                float sy = length(vec3(transform[1]));
+                float sz = length(vec3(transform[2]));
+                float radius = max(sx, max(sy, sz));
 
-                sphereEntries.push_back({
+                spheresData.push_back({
+                    vec3(transform[3]),
+                    2.0f * radius,
                     sphereRenderer.material.index,
-                    {vec3(transform[3]), 2.0f * radius, sphereRenderer.material.index, {0, 0, 0}}
+                    {0, 0, 0}
                 });
             }
 
+            // Sort by material.
             std::sort(
-                sphereEntries.begin(),
-                sphereEntries.end(),
-                [](const auto& left, const auto& right){ return left.first < right.first; }
+                spheresData.begin(),
+                spheresData.end(),
+                [](const GPUSphere& a, const GPUSphere& b){
+                    return a.materialIndex < b.materialIndex;
+                }
             );
 
-            spheresData.reserve(sphereEntries.size());
-            for(const auto& [materialId, sphere] : sphereEntries){
-                if(sphereBatches.empty() || sphereBatches.back().materialId != materialId){
-                    sphereBatches.push_back({materialId, static_cast<uint32_t>(spheresData.size()), 0});
-                }
-                sphereBatches.back().count++;
-                spheresData.push_back(sphere);
-            }
-
-            glBindBuffer(GL_SHADER_STORAGE_BUFFER, spheresSSBO);
-            if(spheresData.size() > sphereCapacity || sphereCapacity == 0){
-                sphereCapacity = std::max<size_t>(spheresData.size(), 1);
-                glBufferData(
-                    GL_SHADER_STORAGE_BUFFER,
-                    sphereCapacity * sizeof(GPUSphere),
-                    NULL,
-                    GL_DYNAMIC_DRAW
-                );
-            }
-            if(!spheresData.empty()){
-                glBufferSubData(
-                    GL_SHADER_STORAGE_BUFFER,
-                    0,
-                    spheresData.size() * sizeof(GPUSphere),
-                    spheresData.data()
-                );
-            }
+            uploadSSBO(spheresSSBO, spheresData, GL_DYNAMIC_DRAW);
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, spheresSSBO);
         }
 
         void renderSpheres(Scene& scene){
-            if(sphereBatches.empty()){
+            size_t sphereCount = spheresData.size();
+            if(sphereCount == 0){
                 return;
             }
 
             glBindVertexArray(spheresVAO);
 
             uint32_t lastShaderId = 0x10000;
-            for(const SphereBatch& batch : sphereBatches){
-                Material* material = scene.resources.materials.get(batch.materialId);
+            for(size_t start = 0; start < sphereCount;){
+                uint32_t materialId = spheresData[start].materialIndex;
+                size_t end = start + 1;
+                while(end < sphereCount && spheresData[end].materialIndex == materialId){
+                    end++;
+                }
+
+                Material* material = scene.resources.materials.get(static_cast<uint16_t>(materialId));
                 if(material == nullptr){
+                    start = end;
                     continue;
                 }
 
                 Shader* shader = scene.resources.shaders.get(material->shader);
                 if(shader == nullptr){
+                    start = end;
                     continue;
                 }
 
@@ -274,8 +210,10 @@ namespace engine{
                     lastShaderId = material->shader.index;
                 }
 
-                glUniform1ui(INSTANCE_OFFSET_LOCATION, batch.first);
-                glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, static_cast<GLsizei>(batch.count));
+                glUniform1ui(INSTANCE_OFFSET_LOCATION, static_cast<GLuint>(start));
+                glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, static_cast<GLsizei>(end - start));
+
+                start = end;
             }
 
             glBindVertexArray(0);
@@ -302,51 +240,42 @@ namespace engine{
         }
 
         void sortRenderList(const std::vector<uint64_t>& keys){
-            const uint32_t count = static_cast<uint32_t>(keys.size());
-
-            sortedKeys.resize(count);
+            size_t count = keys.size();
+            sortedKeys = keys;
             sortedIndices.resize(count);
-            sortedKeysSwap.resize(count);
-            sortedIndicesSwap.resize(count);
-
-            uint32_t table[PASS_COUNT][256] = {};
-            for(uint32_t i = 0; i < count; i++){
-                const uint64_t key = keys[i];
-                sortedKeys[i] = key;
-                sortedIndices[i] = i;
-                for(uint32_t pass = 0; pass < PASS_COUNT; pass++){
-                    table[pass][(key >> (pass * 8)) & 0xFF]++;
-                }
+            for(size_t i = 0; i < count; i++){
+                sortedIndices[i] = static_cast<uint32_t>(i);
             }
 
             if(count <= 1){
                 return;
             }
 
-            for(uint32_t pass = 0; pass < PASS_COUNT; pass++){
-                const uint32_t shift = pass * 8;
-                const uint32_t* histogram = table[pass];
+            std::vector<uint64_t> tempKeys(count);
+            std::vector<uint32_t> tempIndices(count);
 
-                if(histogram[(sortedKeys[0] >> shift) & 0xFF] == count){
-                    continue;
+            for(int byte = 0; byte < 8; byte++){
+                int shift = byte * 8;
+                size_t counts[256] = {0};
+
+                for(size_t i = 0; i < count; i++){
+                    uint8_t bucket = (sortedKeys[i] >> shift) & 0xFF;
+                    counts[bucket]++;
                 }
 
-                uint32_t offsets[256];
-                uint32_t sum = 0;
-
-                for(uint32_t digit = 0; digit < 256; digit++){
-                    offsets[digit] = sum;
-                    sum += histogram[digit];
+                for(int i = 1; i < 256; i++){
+                    counts[i] += counts[i - 1];
                 }
 
-                for(uint32_t i = 0; i < count; i++){
-                    const uint32_t destination = offsets[(sortedKeys[i] >> shift) & 0xFF]++;
-                    sortedKeysSwap[destination] = sortedKeys[i];
-                    sortedIndicesSwap[destination] = sortedIndices[i];
+                for(int i = static_cast<int>(count) - 1; i >= 0; i--){
+                    uint8_t bucket = (sortedKeys[i] >> shift) & 0xFF;
+                    counts[bucket]--;
+                    tempKeys[counts[bucket]] = sortedKeys[i];
+                    tempIndices[counts[bucket]] = sortedIndices[i];
                 }
 
-                sortedKeys.swap(sortedKeysSwap);
-                sortedIndices.swap(sortedIndicesSwap);
+                sortedKeys = tempKeys;
+                sortedIndices = tempIndices;
             }
         }
 
@@ -437,8 +366,8 @@ namespace engine{
             glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, boneMatrices.size() * sizeof(mat4), boneMatrices.data());
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, bonesSSBO);
 
-            if(uploadedGeometryRevision != scene.resources.meshes.currentVersion()){
-                uploadedGeometryRevision = scene.resources.meshes.currentVersion();
+            if(uploadedGeometryVersion != scene.resources.meshes.currentVersion()){
+                uploadedGeometryVersion = scene.resources.meshes.currentVersion();
                 uploadGeometry(scene.resources);
             }
 
@@ -451,12 +380,12 @@ namespace engine{
             uploadCubeMaps(scene);
             uploadSpheres(scene);
 
-            const uint32_t sphereCount = static_cast<uint32_t>(spheresData.size());
+            uint32_t sphereCount = static_cast<uint32_t>(spheresData.size());
             glBindBuffer(GL_UNIFORM_BUFFER, resolutionUBO);
             glBufferSubData(GL_UNIFORM_BUFFER, sizeof(ivec2) + sizeof(uint32_t), sizeof(uint32_t), &sphereCount);
 
             sortRenderList(scene.renderList.keys);
-            const size_t renderCount = sortedKeys.size();
+            size_t renderCount = sortedKeys.size();
 
             const std::vector<mat4>& transforms = scene.renderList.transforms;
             instancesData.resize(renderCount);
@@ -471,31 +400,38 @@ namespace engine{
                 instance.normalMatrix[1] = vec4(normalMatrix[1], 0.0f);
                 instance.normalMatrix[2] = vec4(normalMatrix[2], 0.0f);
 
-                const uint16_t meshId = static_cast<uint16_t>(sortedKeys[i] >> 8);
-                instance.material = uvec4(static_cast<uint16_t>(sortedKeys[i] >> 24), 0u, 0u, 0u);
+                uint16_t meshId = static_cast<uint16_t>(sortedKeys[i] >> 8);
+                uint16_t materialId = static_cast<uint16_t>(sortedKeys[i] >> 24);
+                instance.material = uvec4(materialId, 0u, 0u, 0u);
+
                 if(meshId < meshRanges.size()){
                     const GeometryRange& range = meshRanges[meshId];
                     instance.geometry = uvec4(range.vertexOffset, range.indexOffset, range.triangleCount, range.nodeOffset);
 
-                    vec3 worldMin(std::numeric_limits<float>::max());
-                    vec3 worldMax(std::numeric_limits<float>::lowest());
-                    for(int x = 0; x < 2; x++){
-                        for(int y = 0; y < 2; y++){
-                            for(int z = 0; z < 2; z++){
-                                vec3 corner(
-                                    x ? range.boundMax.x : range.boundMin.x,
-                                    y ? range.boundMax.y : range.boundMin.y,
-                                    z ? range.boundMax.z : range.boundMin.z
-                                );
-                                vec3 worldCorner = vec3(transform * vec4(corner, 1.0f));
-                                worldMin = min(worldMin, worldCorner);
-                                worldMax = max(worldMax, worldCorner);
-                            }
-                        }
+                    // Local bounding box corners into world space.
+                    vec3 minB = range.boundMin;
+                    vec3 maxB = range.boundMax;
+                    vec3 corners[8] = {
+                        vec3(minB.x, minB.y, minB.z),
+                        vec3(maxB.x, minB.y, minB.z),
+                        vec3(minB.x, maxB.y, minB.z),
+                        vec3(maxB.x, maxB.y, minB.z),
+                        vec3(minB.x, minB.y, maxB.z),
+                        vec3(maxB.x, minB.y, maxB.z),
+                        vec3(minB.x, maxB.y, maxB.z),
+                        vec3(maxB.x, maxB.y, maxB.z)
+                    };
+
+                    vec3 bMin(std::numeric_limits<float>::max());
+                    vec3 bMax(std::numeric_limits<float>::lowest());
+                    for(int c = 0; c < 8; c++){
+                        vec3 worldCorner = vec3(transform * vec4(corners[c], 1.0f));
+                        bMin = min(bMin, worldCorner);
+                        bMax = max(bMax, worldCorner);
                     }
 
-                    instance.boundMin = vec4(worldMin, 0.0f);
-                    instance.boundMax = vec4(worldMax, 0.0f);
+                    instance.boundMin = vec4(bMin, 0.0f);
+                    instance.boundMax = vec4(bMax, 0.0f);
                 }else{
                     instance.geometry = uvec4(0);
                     instance.boundMin = vec4(0.0f);
@@ -503,14 +439,7 @@ namespace engine{
                 }
             }
 
-            glBindBuffer(GL_SHADER_STORAGE_BUFFER, instancesSSBO);
-            if(renderCount > instanceCapacity || instanceCapacity == 0){
-                instanceCapacity = std::max<size_t>(renderCount, 1);
-                glBufferData(GL_SHADER_STORAGE_BUFFER, instanceCapacity * sizeof(InstanceData), NULL, GL_DYNAMIC_DRAW);
-            }
-            if(renderCount > 0){
-                glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, renderCount * sizeof(InstanceData), instancesData.data());
-            }
+            uploadSSBO(instancesSSBO, instancesData, GL_DYNAMIC_DRAW);
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, instancesSSBO);
 
             const uint32_t instanceCount = static_cast<uint32_t>(renderCount);
