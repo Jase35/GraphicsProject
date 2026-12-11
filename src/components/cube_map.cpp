@@ -30,7 +30,7 @@ namespace engine{
 
             textureHandle = createBindlessTextureHandle(textureGLId);
             if(textureHandle == 0){
-                printf("Bindless textures unavailable; cube map face will be ignored.\n");
+                printf("Bindless textures unavailable, skipping cube map face.\n");
             }
         }
     }

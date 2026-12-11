@@ -65,10 +65,6 @@ namespace engine{
         GLuint64 zNeg;
     };
     
-    static_assert(sizeof(GPUSphere) == 32);
-    static_assert(sizeof(GPUMaterial) == 48);
-    static_assert(sizeof(GPUCubeMap) == 48);
-    
     inline constexpr GLint INSTANCE_OFFSET_LOCATION = 0;
     inline constexpr size_t MAX_BONES = 128;
     

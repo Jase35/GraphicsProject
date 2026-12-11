@@ -223,7 +223,7 @@ namespace engine{
                     sphereShader,
                     vec4{1.0f, 1.0f, 1.0f, 1.0f},
                     Image{},
-                    MaterialType::Dialectric,
+                    MaterialType::Dielectric,
                     1.0f,
                     0.0f,
                     1.5f
@@ -319,7 +319,6 @@ namespace engine{
             GL_RENDERBUFFER,
             msDepth
         );
-        glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
 
         GLuint resolveFBO = 0, resolveColor = 0;
         glGenFramebuffers(1, &resolveFBO);
@@ -329,7 +328,6 @@ namespace engine{
 
         glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, width, height);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, resolveColor);
-        glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
 
         glBindFramebuffer(GL_FRAMEBUFFER, msFBO);
         glViewport(0, 0, width, height);
@@ -364,14 +362,16 @@ namespace engine{
         glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
 
         stbi_flip_vertically_on_write(1);
-        stbi_write_png(
+        if(stbi_write_png(
             path.string().c_str(), 
             width, 
             height, 
             3,
             pixels.data(), 
             width * 3
-        ) != 0;
+        ) == 0){
+            printf("Failed to write render to %s\n", path.string().c_str());
+        }
 
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glBindRenderbuffer(GL_RENDERBUFFER, 0);

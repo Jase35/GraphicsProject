@@ -20,7 +20,7 @@ namespace engine{
     enum class MaterialType : int32_t{
         Diffuse = 0,
         Specular = 1,
-        Dialectric = 2,
+        Dielectric = 2,
         Emissive = 3
     };
 
