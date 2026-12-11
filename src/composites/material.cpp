@@ -1,7 +1,6 @@
 #include "material.hpp"
 
 namespace engine{
-    // Loaded manually since glad was generated without bindless textures.
     static GLuint64 (APIENTRY *glGetTextureHandle)(GLuint) = nullptr;
     static void (APIENTRY *glMakeTextureHandleResident)(GLuint64) = nullptr;
     static void (APIENTRY *glMakeTextureHandleNonResident)(GLuint64) = nullptr;
@@ -70,41 +69,26 @@ namespace engine{
         glDeleteTextures(1, &textureGLId);
     }
 
-    Material::Material(Material&& other) noexcept : 
-        shader(other.shader),
-        baseColor(other.baseColor),
-        type(other.type),
-        emission(other.emission),
-        roughness(other.roughness),
-        refractive(other.refractive),
-        textureImage(other.textureImage),
-        textureGLId(other.textureGLId),
-        textureHandle(other.textureHandle)
-    {
-        other.textureGLId = 0;
-        other.textureHandle = 0;
-        other.textureImage = {};
+    Material::Material(Material&& other) noexcept{
+        *this = std::move(other);
     }
 
     Material& Material::operator=(Material&& other) noexcept{
-        if(this != &other){
-            releaseBindlessTextureHandle(textureHandle);
-            glDeleteTextures(1, &textureGLId);
+        releaseBindlessTextureHandle(textureHandle);
+        glDeleteTextures(1, &textureGLId);
 
-            shader = other.shader;
-            baseColor = other.baseColor;
-            type = other.type;
-            emission = other.emission;
-            roughness = other.roughness;
-            refractive = other.refractive;
-            textureImage = other.textureImage;
-            textureGLId = other.textureGLId;
-            textureHandle = other.textureHandle;
+        shader = other.shader;
+        baseColor = other.baseColor;
+        type = other.type;
+        emission = other.emission;
+        roughness = other.roughness;
+        refractive = other.refractive;
+        textureImage = other.textureImage;
+        textureGLId = other.textureGLId;
+        textureHandle = other.textureHandle;
 
-            other.textureGLId = 0;
-            other.textureHandle = 0;
-            other.textureImage = {};
-        }
+        other.textureGLId = 0;
+        other.textureHandle = 0;
         return *this;
     }
 }

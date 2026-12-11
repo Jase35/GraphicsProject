@@ -122,44 +122,28 @@ namespace engine{
         glDeleteBuffers(1, &ebo);
     }
 
-    Mesh::Mesh(Mesh&& other) noexcept : 
-        vertices(std::move(other.vertices)),
-        indices(std::move(other.indices)),
-        nodes(std::move(other.nodes)),
-        indexCount(other.indexCount),
-        vao(other.vao),
-        vbo(other.vbo),
-        ebo(other.ebo),
-        boundMin(other.boundMin),
-        boundMax(other.boundMax)
-    {
-        other.indexCount = 0;
-        other.vao = 0;
-        other.vbo = 0;
-        other.ebo = 0;
+    Mesh::Mesh(Mesh&& other) noexcept{
+        *this = std::move(other);
     }
 
     Mesh& Mesh::operator=(Mesh&& other) noexcept{
-        if(this != &other){
-            glDeleteVertexArrays(1, &vao);
-            glDeleteBuffers(1, &vbo);
-            glDeleteBuffers(1, &ebo);
+        glDeleteVertexArrays(1, &vao);
+        glDeleteBuffers(1, &vbo);
+        glDeleteBuffers(1, &ebo);
 
-            vertices = std::move(other.vertices);
-            indices = std::move(other.indices);
-            nodes = std::move(other.nodes);
-            boundMin = other.boundMin;
-            boundMax = other.boundMax;
-            indexCount = other.indexCount;
-            vao = other.vao;
-            vbo = other.vbo;
-            ebo = other.ebo;
+        vertices = std::move(other.vertices);
+        indices = std::move(other.indices);
+        nodes = std::move(other.nodes);
+        boundMin = other.boundMin;
+        boundMax = other.boundMax;
+        indexCount = other.indexCount;
+        vao = other.vao;
+        vbo = other.vbo;
+        ebo = other.ebo;
 
-            other.indexCount = 0;
-            other.vao = 0;
-            other.vbo = 0;
-            other.ebo = 0;
-        }
+        other.vao = 0;
+        other.vbo = 0;
+        other.ebo = 0;
         return *this;
     }
 

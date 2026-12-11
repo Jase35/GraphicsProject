@@ -47,55 +47,27 @@ namespace engine{
         }
     }
 
-    CubeMap::CubeMap(CubeMap&& other) noexcept :
-        xPos(other.xPos),
-        xNeg(other.xNeg),
-        yPos(other.yPos),
-        yNeg(other.yNeg),
-        zPos(other.zPos),
-        zNeg(other.zNeg),
-        textureGLIds(other.textureGLIds),
-        textureHandles(other.textureHandles)
-    {
-        for(int i = 0; i < 6; i++){
-            other.textureGLIds[i] = 0;
-            other.textureHandles[i] = 0;
-        }
-        other.xPos = {};
-        other.xNeg = {};
-        other.yPos = {};
-        other.yNeg = {};
-        other.zPos = {};
-        other.zNeg = {};
+    CubeMap::CubeMap(CubeMap&& other) noexcept{
+        *this = std::move(other);
     }
 
     CubeMap& CubeMap::operator=(CubeMap&& other) noexcept{
-        if(this != &other){
-            for(int i = 0; i < 6; i++){
-                releaseBindlessTextureHandle(textureHandles[i]);
-                glDeleteTextures(1, &textureGLIds[i]);
-            }
-
-            xPos = other.xPos;
-            xNeg = other.xNeg;
-            yPos = other.yPos;
-            yNeg = other.yNeg;
-            zPos = other.zPos;
-            zNeg = other.zNeg;
-            textureGLIds = other.textureGLIds;
-            textureHandles = other.textureHandles;
-
-            for(int i = 0; i < 6; i++){
-                other.textureGLIds[i] = 0;
-                other.textureHandles[i] = 0;
-            }
-            other.xPos = {};
-            other.xNeg = {};
-            other.yPos = {};
-            other.yNeg = {};
-            other.zPos = {};
-            other.zNeg = {};
+        for(int i = 0; i < 6; i++){
+            releaseBindlessTextureHandle(textureHandles[i]);
+            glDeleteTextures(1, &textureGLIds[i]);
         }
+
+        xPos = other.xPos;
+        xNeg = other.xNeg;
+        yPos = other.yPos;
+        yNeg = other.yNeg;
+        zPos = other.zPos;
+        zNeg = other.zNeg;
+        textureGLIds = other.textureGLIds;
+        textureHandles = other.textureHandles;
+
+        other.textureGLIds.fill(0);
+        other.textureHandles.fill(0);
         return *this;
     }
 }

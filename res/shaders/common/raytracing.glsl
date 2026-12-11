@@ -7,7 +7,7 @@
 #define MATERIAL_EMISSIVE   3
 
 const int MAX_REFLECTIONS = 8;
-const int SAMPLES_PER_PIXEL = 64;
+const int SAMPLES_PER_PIXEL = 64 * 4;
 const int MAX_TRAVERSAL_STACK = 32;
 const float FLOAT_MAX = 1000000000.0;
 const float PI = 3.14159265;

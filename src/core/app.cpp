@@ -123,7 +123,7 @@ namespace engine{
 
         //Handle<Material> material = scene.resources.materials.add(Material(shader, vec4(1.0f, 1.0f, 1.0f, 1.0f), true, 0));
 
-        Handle<Prefab> prefab = scene.resources.prefabs.add(asset_loading::importRootEntity_fromGLB(
+        Handle<Prefab> cubePrefab = scene.resources.prefabs.add(asset_loading::importRootEntity_fromGLB(
             std::filesystem::current_path() / "res" / "models" / "cube.glb",
             scene.resources,
             shader
@@ -238,44 +238,34 @@ namespace engine{
             GameObject& gameObject = scene.registry.emplace<GameObject>(entity, "Cube Map");
             scene.registry.emplace<CubeMap>(entity, CubeMap(
                 asset_loading::importImage(
-                    std::filesystem::current_path() / "res" / "textures" / "skybox" / "px.png"
+                    std::filesystem::current_path() / "res" / "textures" / "skybox" / "20250502_170140_0048_ft.png"
                 ),
                 asset_loading::importImage(
-                    std::filesystem::current_path() / "res" / "textures" / "skybox" / "nx.png"
+                    std::filesystem::current_path() / "res" / "textures" / "skybox" / "20250502_170140_0048_bk.png"
                 ),
                 asset_loading::importImage(
-                    std::filesystem::current_path() / "res" / "textures" / "skybox" / "py.png"
+                    std::filesystem::current_path() / "res" / "textures" / "skybox" / "20250502_170140_0048_up.png"
                 ),
                 asset_loading::importImage(
-                    std::filesystem::current_path() / "res" / "textures" / "skybox" / "ny.png"
+                    std::filesystem::current_path() / "res" / "textures" / "skybox" / "20250502_170140_0048_dn.png"
                 ),
                 asset_loading::importImage(
-                    std::filesystem::current_path() / "res" / "textures" / "skybox" / "pz.png"
+                    std::filesystem::current_path() / "res" / "textures" / "skybox" / "20250502_170140_0048_rt.png"
                 ),
                 asset_loading::importImage(
-                    std::filesystem::current_path() / "res" / "textures" / "skybox" / "nz.png"
+                    std::filesystem::current_path() / "res" / "textures" / "skybox" / "20250502_170140_0048_lf.png"
                 )
             ));
             game_object_system::setParent(scene, entity, entt::null);
         }
 
-        size_t ITERATIONS = 1;
-        Prefab* prefabResource = scene.resources.prefabs.get(prefab);
-        for(size_t i = 0; i < ITERATIONS; i++){
-        //    /*entt::entity newEntity = scene.registry.create();
-        //    GameObject& newGameObject = scene.registry.emplace<GameObject>(newEntity, "New");
-        //    scene.registry.emplace<Renderer>(newEntity, mesh, material, shader);
-        //    game_object_system::setParent(scene, newEntity, entt::null);
-        //    newGameObject.scale = vec3(0.0075f);
-        //    newGameObject.position = vec3(0.0f, 0.0f, -5.0f);
-        //    newGameObject.rotation.x = (((float)i) / ITERATIONS) * 6.28f;*/
-            entt::entity newEntity = scene.instantiate(*prefabResource);
+        {
+            Prefab* cubePrefabResource = scene.resources.prefabs.get(cubePrefab);
+            entt::entity newEntity = scene.instantiate(*cubePrefabResource);
             GameObject& gameObject = scene.registry.get<GameObject>(newEntity);
-            gameObject.scale = vec3(1.0f);
+            gameObject.scale = vec3(10.0f, 1.0f, 10.0f);
             //gameObject.scale = vec3(0.0075f);
-            gameObject.position = vec3(0.0f, 0.0f, -5.0f);
-            gameObject.rotation.z = 1.57f;
-            gameObject.rotation.x = (((float)i) / ITERATIONS) * 6.28f;
+            gameObject.position = vec3(0.0f, -3.0f, -5.0f);
         }
 
         //entt::entity thirdEntity = asset_loading::importRootEntity_fromWholeGLB(scene, path);
@@ -288,103 +278,60 @@ namespace engine{
     }
 
     void App::saveRender(const std::filesystem::path& path, int width, int height){
-        const GLsizei samples = Window::MSAA_SAMPLES;
+        // TODO maybe move this method somewhere else in the future. I added this last minute since I just had it running in real time lol.
+        GLuint fbo, colorBuffer, depthBuffer;
+        glGenFramebuffers(1, &fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 
-        GLuint msFBO = 0, msColor = 0, msDepth = 0;
-        glGenFramebuffers(1, &msFBO);
-        glGenRenderbuffers(1, &msColor);
-        glGenRenderbuffers(1, &msDepth);
+        glGenRenderbuffers(1, &colorBuffer);
+        glBindRenderbuffer(GL_RENDERBUFFER, colorBuffer);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, Window::MSAA_SAMPLES, GL_RGBA8, width, height);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, colorBuffer);
 
-        glBindFramebuffer(GL_FRAMEBUFFER, msFBO);
-        glBindRenderbuffer(GL_RENDERBUFFER, msColor);
+        glGenRenderbuffers(1, &depthBuffer);
+        glBindRenderbuffer(GL_RENDERBUFFER, depthBuffer);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, Window::MSAA_SAMPLES, GL_DEPTH_COMPONENT24, width, height);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depthBuffer);
 
-        glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, width, height);
-        glFramebufferRenderbuffer(
-            GL_FRAMEBUFFER,
-            GL_COLOR_ATTACHMENT0,
-            GL_RENDERBUFFER,
-            msColor
-        );
-        glBindRenderbuffer(GL_RENDERBUFFER, msDepth);
-        glRenderbufferStorageMultisample(
-            GL_RENDERBUFFER, 
-            samples, 
-            GL_DEPTH24_STENCIL8,
-            width,
-            height
-        );
-        glFramebufferRenderbuffer(
-            GL_FRAMEBUFFER, 
-            GL_DEPTH_STENCIL_ATTACHMENT, 
-            GL_RENDERBUFFER,
-            msDepth
-        );
-
-        GLuint resolveFBO = 0, resolveColor = 0;
-        glGenFramebuffers(1, &resolveFBO);
-        glGenRenderbuffers(1, &resolveColor);
-        glBindFramebuffer(GL_FRAMEBUFFER, resolveFBO);
-        glBindRenderbuffer(GL_RENDERBUFFER, resolveColor);
-
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, width, height);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, resolveColor);
-
-        glBindFramebuffer(GL_FRAMEBUFFER, msFBO);
         glViewport(0, 0, width, height);
         glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         game_object_system::prerender(scene);
-        render_system::render(
-            scene, 
-            ivec2(width, height), 
-            static_cast<float>(width) / static_cast<float>(height)
-        );
+        render_system::render(scene, ivec2(width, height), ((float)width) / ((float)height));
 
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, msFBO);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolveFBO);
-        glBlitFramebuffer(
-            0, 
-            0, 
-            width, 
-            height, 
-            0, 
-            0, 
-            width,
-            height,
-            GL_COLOR_BUFFER_BIT,
-            GL_NEAREST
-        );
+        GLuint outFbo, outColor;
+        glGenFramebuffers(1, &outFbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, outFbo);
 
-        std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 3);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, resolveFBO);
+        glGenRenderbuffers(1, &outColor);
+        glBindRenderbuffer(GL_RENDERBUFFER, outColor);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, width, height);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, outColor);
+
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, outFbo);
+        glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+
+        glBindFramebuffer(GL_FRAMEBUFFER, outFbo);
+        std::vector<unsigned char> pixels(width * height * 3);
         glPixelStorei(GL_PACK_ALIGNMENT, 1);
         glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
 
         stbi_flip_vertically_on_write(1);
-        if(stbi_write_png(
-            path.string().c_str(), 
-            width, 
-            height, 
-            3,
-            pixels.data(), 
-            width * 3
-        ) == 0){
-            printf("Failed to write render to %s\n", path.string().c_str());
+        if(!stbi_write_png(path.string().c_str(), width, height, 3, pixels.data(), width * 3)){
+            printf("Failed to save render to %s\n", path.string().c_str());
         }
 
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glBindRenderbuffer(GL_RENDERBUFFER, 0);
+        glDeleteFramebuffers(1, &fbo);
+        glDeleteFramebuffers(1, &outFbo);
+        glDeleteRenderbuffers(1, &colorBuffer);
+        glDeleteRenderbuffers(1, &depthBuffer);
+        glDeleteRenderbuffers(1, &outColor);
 
-        glDeleteFramebuffers(1, &msFBO);
-        glDeleteFramebuffers(1, &resolveFBO);
-        glDeleteRenderbuffers(1, &msColor);
-        glDeleteRenderbuffers(1, &msDepth);
-
-        glDeleteRenderbuffers(1, &resolveColor);
-
-        const ivec2 resolution = window.getResolution();
-        glViewport(0, 0, resolution.x, resolution.y);
+        ivec2 res = window.getResolution();
+        glViewport(0, 0, res.x, res.y);
     }
 
     void App::update(float deltaTime){

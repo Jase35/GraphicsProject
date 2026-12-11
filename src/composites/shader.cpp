@@ -3,7 +3,9 @@
 namespace engine{
     std::string readFile(const std::filesystem::path& path){
         std::ifstream f(path.string(), std::ios::in | std::ios::binary);
-        if(!f) throw std::runtime_error("Failed to open " + path.string());
+        if(!f){
+            throw std::runtime_error("Failed to open " + path.string());
+        }
         std::ostringstream ss;
         ss << f.rdbuf();
         return ss.str();
