@@ -105,12 +105,24 @@ layout (std430, binding = 8) readonly buffer CubeMapBuffer{
     GPUInstace instances[];
 };*/
 
-vec4 materialColor(uint materialIndex, vec2 uv, vec2 uvDx, vec2 uvDy){
-    vec4 color = materials[materialIndex].baseColor;
-    if(uvec2(materials[materialIndex].colorTexture) != uvec2(0u)){
-        color *= textureGrad(materials[materialIndex].colorTexture, uv, uvDx, uvDy);
+// random helper stuff lumped here because whatever
+uint hash(uint value){
+    uint state = (value * 747796405u) + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+float randomFloat(inout uint seed){
+    seed = hash(seed);
+    return float(seed >> 8u) * (1.0 / 16777216.0);
+}
+
+vec4 materialColor(uint matIdx, vec2 uv, vec2 uvDx, vec2 uvDy){
+    vec4 col = materials[matIdx].baseColor;
+    if(uvec2(materials[matIdx].colorTexture) != uvec2(0u)){
+        col *= textureGrad(materials[matIdx].colorTexture, uv, uvDx, uvDy);
     }
-    return color;
+    return col;
 }
 
 vec2 sphereUV(vec3 normal){
@@ -127,11 +139,11 @@ struct Ray{
 };
 
 Ray createRay(vec3 origin, vec3 direction){
-    Ray ray;
-    ray.origin = origin;
-    ray.direction = direction;
-    ray.invDirection = 1.0 / direction;
-    return ray;
+    Ray r;
+    r.origin = origin;
+    r.direction = direction;
+    r.invDirection = 1.0 / direction;
+    return r;
 }
 
 bool intersectsBox(vec3 boundMin, vec3 boundMax, Ray ray, float maxT, out float enterT){
@@ -202,17 +214,6 @@ bool nextCandidate(inout CandidateCursor cursor, Ray ray, float maxT, out uint t
             }
         }
     }
-}
-
-uint hash(uint value){
-    uint state = (value * 747796405u) + 2891336453u;
-    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
-}
-
-float randomFloat(inout uint seed){
-    seed = hash(seed);
-    return float(seed >> 8u) * (1.0 / 16777216.0);
 }
 
 vec3 randomNormal(inout uint seed){
@@ -518,21 +519,21 @@ float powerHeuristic(float pdfA, float pdfB){
     return a / max(a + b, 1e-30);
 }
 
-vec3 sampleDirectLight(vec3 position, vec3 normal, vec3 albedo, inout uint seed){
-    vec3 result = vec3(0.0);
+vec3 sampleDirectLight(vec3 pos, vec3 normal, vec3 albedo, inout uint seed){
+    vec3 res = vec3(0.0);
 
     for(int i = 0; i < spheres.length(); i++){
-        GPUSphere sphere = spheres[i];
-        if(materials[sphere.materialIndex].type != MATERIAL_EMISSIVE){
+        GPUSphere sph = spheres[i];
+        if(materials[sph.materialIndex].type != MATERIAL_EMISSIVE){
             continue;
         }
 
-        float span = sphereConeSpan(position, sphere);
+        float span = sphereConeSpan(pos, sph);
         if(span <= 0.0){
             continue;
         }
 
-        vec3 axis = normalize(sphere.position - position);
+        vec3 axis = normalize(sph.position - pos);
         vec3 tangent;
         vec3 bitangent;
         orthonormalBasis(axis, tangent, bitangent);
@@ -552,17 +553,17 @@ vec3 sampleDirectLight(vec3 position, vec3 normal, vec3 albedo, inout uint seed)
         vec3 lightColor;
         uint lightMaterial;
         int lightSphere;
-        if(!traceScene(position + (normal * SURFACE_OFFSET), direction, lightPosition, lightNormal, lightColor, lightMaterial, lightSphere) || lightSphere != i){
+        if(!traceScene(pos + (normal * SURFACE_OFFSET), direction, lightPosition, lightNormal, lightColor, lightMaterial, lightSphere) || lightSphere != i){
             continue; // Occluded.
         }
 
         float lightPdf = 1.0 / (2.0 * PI * span);
         float bsdfPdf = cosSurface / PI;
         vec3 emission = lightColor * materials[lightMaterial].emission;
-        result += (albedo / PI) * cosSurface * emission * (powerHeuristic(lightPdf, bsdfPdf) / lightPdf);
+        res += (albedo / PI) * cosSurface * emission * (powerHeuristic(lightPdf, bsdfPdf) / lightPdf);
     }
 
-    return result;
+    return res;
 }
 
 vec3 tracePath(inout uint seed, uint startMaterial, vec4 startColor, vec3 startPosition, vec3 startNormal){
@@ -645,16 +646,17 @@ vec3 tracePath(inout uint seed, uint startMaterial, vec4 startColor, vec3 startP
 }
 
 vec3 toneMap(vec3 color){
+    // TODO: check if ACES is better here, reproject later?
     return clamp((color * ((2.51 * color) + 0.03)) / ((color * ((2.43 * color) + 0.59)) + 0.14), 0.0, 1.0);
 }
 
 vec4 castRay(vec2 coord, uint startMaterial, vec4 startColor, vec3 startPosition, vec3 startNormal){
     uint seed = hash(floatBitsToUint(coord.x) ^ hash(floatBitsToUint(coord.y) ^ hash(frameIndex)));
 
-    vec3 radiance = vec3(0.0);
+    vec3 rad = vec3(0.0);
     for(int i = 0; i < SAMPLES_PER_PIXEL; i++){
-        radiance += tracePath(seed, startMaterial, startColor, startPosition, startNormal);
+        rad += tracePath(seed, startMaterial, startColor, startPosition, startNormal);
     }
 
-    return vec4(toneMap(radiance / float(SAMPLES_PER_PIXEL)), startColor.a);
+    return vec4(toneMap(rad / float(SAMPLES_PER_PIXEL)), startColor.a);
 }
