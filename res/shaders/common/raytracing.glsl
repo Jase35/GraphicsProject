@@ -7,7 +7,7 @@
 #define MATERIAL_EMISSIVE   3
 
 const int MAX_REFLECTIONS = 8;
-const int SAMPLES_PER_PIXEL = 64 * 4;
+const int SAMPLES_PER_PIXEL = 256;
 const int MAX_TRAVERSAL_STACK = 32;
 const float FLOAT_MAX = 1000000000.0;
 const float PI = 3.14159265;
@@ -37,6 +37,7 @@ struct GPUSphere{
     vec3 position;
     float diameter;
     uint materialIndex;
+    mat4 rotation;
 };
 
 struct GPUMaterial{
@@ -408,7 +409,7 @@ bool traceScene(vec3 rayOrigin, vec3 rayDirection, out vec3 hitPosition, out vec
         GPUSphere sphere = spheres[sphereIndex];
         hitNormal = normalize(hitPosition - sphere.position);
         hitMaterial = sphere.materialIndex;
-        hitColor = materialColor(hitMaterial, sphereUV(hitNormal), vec2(0.0), vec2(0.0)).rgb;
+        hitColor = materialColor(hitMaterial, sphereUV(transpose(mat3(sphere.rotation)) * hitNormal), vec2(0.0), vec2(0.0)).rgb;
         return true;
     }
 

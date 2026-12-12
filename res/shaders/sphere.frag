@@ -19,7 +19,7 @@ void main(){
     vec3 worldPosition = camera.position.xyz + (rayDirection * t);
     vec3 worldNormal = (worldPosition - sphere.position) / radius;
 
-    vec2 uv = sphereUV(worldNormal);
+    vec2 uv = sphereUV(transpose(mat3(sphere.rotation)) * worldNormal);
     vec4 color = materialColor(sphere.materialIndex, uv, dFdx(uv), dFdy(uv));
 
     FragColor = castRay(gl_FragCoord.xy, sphere.materialIndex, color, worldPosition, worldNormal);

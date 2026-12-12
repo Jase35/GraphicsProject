@@ -156,11 +156,19 @@ namespace engine{
                 float sz = length(vec3(transform[2]));
                 float radius = max(sx, max(sy, sz));
 
+                mat4 rotation = mat4(
+                    vec4(vec3(transform[0]) / sx, 0.0f),
+                    vec4(vec3(transform[1]) / sy, 0.0f),
+                    vec4(vec3(transform[2]) / sz, 0.0f),
+                    vec4(0.0f, 0.0f, 0.0f, 1.0f)
+                );
+
                 spheresData.push_back({
                     vec3(transform[3]),
                     2.0f * radius,
                     sphereRenderer.material.index,
-                    {0, 0, 0}
+                    {0, 0, 0},
+                    rotation
                 });
             }
 
@@ -278,6 +286,8 @@ namespace engine{
                 sortedIndices = tempIndices;
             }
         }
+
+        void renderInstances(Scene& scene);
 
         void render(Scene& scene, const ivec2& resolution, const float& aspectRatio){
             mat4 viewMatrix = mat4(1.0f);
@@ -445,9 +455,22 @@ namespace engine{
             const uint32_t instanceCount = static_cast<uint32_t>(renderCount);
             glBindBuffer(GL_UNIFORM_BUFFER, resolutionUBO);
             glBufferSubData(GL_UNIFORM_BUFFER, sizeof(ivec2), sizeof(uint32_t), &instanceCount);
-            
+
+            glEnable(GL_SCISSOR_TEST);
+            for(GLint y = 0; y < resolution.y; y += RENDER_TILE_SIZE){
+                for(GLint x = 0; x < resolution.x; x += RENDER_TILE_SIZE){
+                    glScissor(x, y, RENDER_TILE_SIZE, RENDER_TILE_SIZE);
+                    renderInstances(scene);
+                    glFinish();
+                }
+            }
+            glDisable(GL_SCISSOR_TEST);
+        }
+
+        void renderInstances(Scene& scene){
             renderSpheres(scene);
 
+            size_t renderCount = sortedKeys.size();
             if(renderCount == 0){
                 renderSkybox();
                 return;

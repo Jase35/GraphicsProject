@@ -44,6 +44,7 @@ namespace engine{
         float diameter;
         uint32_t materialIndex;
         uint32_t padding[3];
+        mat4 rotation;
     };
 
     struct GPUMaterial{
@@ -67,6 +68,7 @@ namespace engine{
     
     inline constexpr GLint INSTANCE_OFFSET_LOCATION = 0;
     inline constexpr size_t MAX_BONES = 128;
+    inline constexpr GLsizei RENDER_TILE_SIZE = 128;
     
     struct Renderer{
         Renderer(Handle<Mesh> mesh, Handle<Material> material);
