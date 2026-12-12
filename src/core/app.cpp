@@ -297,17 +297,20 @@ namespace engine{
     }
 
     void App::saveRender(const std::filesystem::path& path, int width, int height){
-        // TODO maybe move this method somewhere else in the future. I added this last minute since I just had it running in real time lol.
-        GLuint fbo, colorBuffer, depthBuffer;
+        // TODO maybe move this method somewhere else in the future.
+        GLuint fbo, colorBuffer, depthBuffer, outFbo, outColor;
         glGenFramebuffers(1, &fbo);
+        glGenRenderbuffers(1, &colorBuffer);
+        glGenRenderbuffers(1, &depthBuffer);
+        glGenFramebuffers(1, &outFbo);
+        glGenRenderbuffers(1, &outColor);
+
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 
-        glGenRenderbuffers(1, &colorBuffer);
         glBindRenderbuffer(GL_RENDERBUFFER, colorBuffer);
         glRenderbufferStorageMultisample(GL_RENDERBUFFER, Window::MSAA_SAMPLES, GL_RGBA8, width, height);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, colorBuffer);
 
-        glGenRenderbuffers(1, &depthBuffer);
         glBindRenderbuffer(GL_RENDERBUFFER, depthBuffer);
         glRenderbufferStorageMultisample(GL_RENDERBUFFER, Window::MSAA_SAMPLES, GL_DEPTH_COMPONENT24, width, height);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depthBuffer);
@@ -319,28 +322,20 @@ namespace engine{
         game_object_system::prerender(scene);
         render_system::render(scene, ivec2(width, height), ((float)width) / ((float)height));
 
-        GLuint outFbo, outColor;
-        glGenFramebuffers(1, &outFbo);
         glBindFramebuffer(GL_FRAMEBUFFER, outFbo);
-
-        glGenRenderbuffers(1, &outColor);
         glBindRenderbuffer(GL_RENDERBUFFER, outColor);
         glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, width, height);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, outColor);
 
         glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, outFbo);
         glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
         glBindFramebuffer(GL_FRAMEBUFFER, outFbo);
-        std::vector<unsigned char> pixels(width * height * 3);
-        glPixelStorei(GL_PACK_ALIGNMENT, 1);
-        glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+        std::vector<unsigned char> pixels(width * height * 4);
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
         stbi_flip_vertically_on_write(1);
-        if(!stbi_write_png(path.string().c_str(), width, height, 3, pixels.data(), width * 3)){
-            printf("Failed to save render to %s\n", path.string().c_str());
-        }
+        stbi_write_png(path.string().c_str(), width, height, 4, pixels.data(), width * 4);
 
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glDeleteFramebuffers(1, &fbo);
@@ -348,9 +343,6 @@ namespace engine{
         glDeleteRenderbuffers(1, &colorBuffer);
         glDeleteRenderbuffers(1, &depthBuffer);
         glDeleteRenderbuffers(1, &outColor);
-
-        ivec2 res = window.getResolution();
-        glViewport(0, 0, res.x, res.y);
     }
 
     void App::update(float deltaTime){

@@ -7,7 +7,7 @@
 #define MATERIAL_EMISSIVE   3
 
 const int MAX_REFLECTIONS = 8;
-const int SAMPLES_PER_PIXEL = 256;
+const int SAMPLES_PER_PIXEL = 128;
 const int MAX_TRAVERSAL_STACK = 32;
 const float FLOAT_MAX = 1000000000.0;
 const float PI = 3.14159265;
@@ -134,7 +134,6 @@ vec2 sphereUV(vec3 normal){
     );
 }
 
-// Ray-box intersection.
 bool hitBox(vec3 boundMin, vec3 boundMax, vec3 rayOrigin, vec3 inverseDirection, float maxT){
     vec3 t0 = (boundMin - rayOrigin) * inverseDirection;
     vec3 t1 = (boundMax - rayOrigin) * inverseDirection;
